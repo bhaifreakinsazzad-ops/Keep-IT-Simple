@@ -271,7 +271,9 @@ export function OfferReviewSurface({
           </select>
           <p className="mt-1.5 flex items-center gap-1.5 text-xs text-[#46575D]">
             <UserCheck className="h-3.5 w-3.5 text-[#006456]" aria-hidden="true" />
-            <span>{t(lang, 'noPrematureHandoff')}</span>
+            <span>{lang === 'bn'
+              ? 'গ্রাহক রাজি হয়ে বুকিং নিশ্চিত হলে তবেই দায়িত্ব দেওয়া হবে।'
+              : 'Assign work only after the customer accepts and the booking is confirmed.'}</span>
           </p>
         </div>
       </div>
@@ -299,7 +301,7 @@ export function OfferReviewSurface({
         <div className="proposal-unfold-item mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#8A460C]/35 bg-[#F7ECDF] px-3.5 py-2.5 text-xs text-[#8A460C]">
           <span>
             {lang === 'bn'
-              ? 'গুরুত্বপূর্ণ তথ্য পরিবর্তন করা হয়েছে—আগের অনুমোদন বাতিল হয়েছে। পুনরায় নিশ্চিত করুন।'
+              ? 'বার্তার সঙ্গে নির্বাচিত সময় মিলিয়ে পরিবর্তন অনুমোদন করুন।'
               : 'Check that the message matches the selected time, then approve your changes.'}
           </span>
           <button

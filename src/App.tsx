@@ -79,8 +79,8 @@ import { SpatialSightlines } from './components/SpatialSightlines.tsx';
 import { StandardListView, type ListTab } from './components/StandardListView.tsx';
 import { WallTimeline } from './components/WallTimeline.tsx';
 
-const ThreeStudioView = lazy(() => import('./components/ThreeStudioView.tsx')
-  .then(module => ({ default: module.ThreeStudioView })));
+const MeetingRoom = lazy(() => import('./components/MeetingRoom.tsx')
+  .then(module => ({ default: module.MeetingRoom })));
 const GeminiCapabilitiesHub = lazy(() => import('./components/GeminiCapabilitiesHub.tsx')
   .then(module => ({ default: module.GeminiCapabilitiesHub })));
 
@@ -216,6 +216,7 @@ function WorkspaceShell({
   const [showPrompts, setShowPrompts] = useState(false);
   const [draftStatus, setDraftStatus] = useState<'ready' | 'saving' | 'saved' | 'error'>('ready');
   const latestWrite = useRef(0);
+  const planningRequest = useRef(0);
   const toolsButton = useRef<HTMLButtonElement>(null);
   const surface = useRef<HTMLElement>(null);
   const focusWork = () => {
@@ -231,6 +232,8 @@ function WorkspaceShell({
     setToolsOpen(false);
     setShowPrompts(false);
     latestWrite.current++;
+    planningRequest.current++;
+    setPlanningBusy(false);
     setDraftStatus('ready');
   }, [actorId, officeSlug]);
   useEffect(() => {
@@ -346,7 +349,11 @@ function WorkspaceShell({
           toolsButton.current?.focus();
         } else if (showPrompts) {
           setShowPrompts(false);
-        } else if (focusMode) {
+        } else if (zoomLevel === 'studio3d' && !activePlan) {
+          setZoomLevel('desk');
+          setViewMode('spatial');
+          navigateUrl(`/office/${officeSlug}/desk`);
+        } else if (focusMode && zoomLevel === 'desk') {
           setFocusMode(false);
         } else if (activePlan) {
           setActivePlan(null);
@@ -398,6 +405,8 @@ function WorkspaceShell({
 
   const handleSelectThread = useCallback(
     (th: ThreadSummary) => {
+      planningRequest.current++;
+      setPlanningBusy(false);
       playThreadSelectSound();
       focusWork();
       setFocusedThreadId(th.id);
@@ -411,6 +420,8 @@ function WorkspaceShell({
   );
 
   const handleReturnToDraft = useCallback(() => {
+    planningRequest.current++;
+    setPlanningBusy(false);
     playThreadReturnSound();
     focusWork();
     setFocusedThreadId(null);
@@ -426,6 +437,7 @@ function WorkspaceShell({
     if (!desk) return;
     const text = (rawText ?? instructionInput).trim();
     if (!text) return;
+    const request = ++planningRequest.current;
     setPlanningBusy(true);
     setOfferError(null);
     try {
@@ -434,18 +446,21 @@ function WorkspaceShell({
         threadId: targetId,
         locale: /[\u0980-\u09FF]/.test(text) ? 'bn' : lang,
       });
+      if (request !== planningRequest.current) return;
       setManualStart(requestedStart ?? null);
       setActivePlan(plan);
       focusWork();
       if (plan.threadId && plan.intent === 'propose_meeting_with_handoff') {
         setFocusedThreadId(plan.threadId);
       }
-      setZoomLevel('desk');
+      setZoomLevel(current => current === 'studio3d' ? current : 'desk');
       setViewMode('spatial');
     } catch (err) {
-      setToastMsg(err instanceof Error ? err.message : 'Unable to interpret instruction');
+      if (request === planningRequest.current) {
+        setToastMsg(err instanceof Error ? err.message : 'Unable to interpret instruction');
+      }
     } finally {
-      setPlanningBusy(false);
+      if (request === planningRequest.current) setPlanningBusy(false);
     }
   };
 
@@ -500,7 +515,7 @@ function WorkspaceShell({
       setToastMsg(
         lang === 'bn'
           ? 'প্রস্তাবটি ডেমো ইনবক্সে পাঠানো হয়েছে। গ্রাহকের সম্মতির আগে কোনো বুকিং বা দায়িত্ব হস্তান্তর হয়নি।'
-          : 'Offer sent to Demo Inbox (Pending). No booking or Tania task created until Mira accepts.'
+          : 'Offer sent to Demo Inbox. Booking and handoff are pending customer acceptance.'
       );
       setSimOpen(true);
     } catch (err) {
@@ -691,6 +706,27 @@ function WorkspaceShell({
     session?.memberships.some((m) => m.role === 'agency_admin' || m.role === 'manager')
   );
   const pendingOffersCount = desk?.offers.filter((o) => o.status === 'pending').length ?? 0;
+  const offerReview = desk && activePlan && (
+    <OfferReviewSurface
+      key={activePlan.id}
+      manualStart={manualStart}
+      onSelectStart={setManualStart}
+      lang={lang}
+      plan={activePlan}
+      availability={desk.availabilityThursday}
+      teamWorkload={desk.teamWorkload}
+      canWrite={canWrite}
+      reducedMotion={reducedMotion}
+      sending={sendingOffer}
+      errorMsg={offerError}
+      onSelectThreadFromPlan={(tid) => {
+        const match = desk.threads.find((th) => th.id === tid);
+        if (match) handleSelectThread(match);
+      }}
+      onSendOffer={handleSendOffer}
+      onClose={() => setActivePlan(null)}
+    />
+  );
   const spatial = zoomLevel === 'desk' && viewMode === 'spatial';
   const bn = lang === 'bn';
   const replyCount = desk?.threads.filter(item => item.needsReply).length ?? 0;
@@ -699,7 +735,7 @@ function WorkspaceShell({
     hour < 17 ? (bn ? 'শুভ অপরাহ্ণ' : 'Good afternoon') : (bn ? 'শুভ সন্ধ্যা' : 'Good evening');
 
   return (
-    <div lang={lang} className="kis-office relative min-h-screen bg-[#F5F1E8] text-[#142328]" data-motion={reducedMotion ? 'quiet' : 'full'} data-room={spatial}>
+    <div lang={lang} className="kis-office relative min-h-screen bg-[#F5F1E8] text-[#142328]" data-motion={reducedMotion ? 'quiet' : 'full'} data-room={spatial} data-studio={zoomLevel === 'studio3d'}>
       <MorningRoomBackdrop brandColor={desk?.office.brandColor || '#006456'} />
       {spatial && <div className="kis-room" aria-hidden="true" />}
 
@@ -792,7 +828,7 @@ function WorkspaceShell({
               }`}
             >
               <Box className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>3D Studio</span>
+              <span>{bn ? '৩ডি অফিস' : '3D Office'}</span>
             </button>
             <button
               type="button"
@@ -1032,16 +1068,26 @@ function WorkspaceShell({
           <div className="py-20 text-center text-sm text-[#46575D]">Opening workspace…</div>
         ) : desk && zoomLevel === 'studio3d' ? (
           <Suspense fallback={<p className="py-20 text-center" role="status">{bn ? 'খুলছে…' : 'Opening…'}</p>}>
-            <ThreeStudioView
+            <MeetingRoom
+              key={desk.office.id + ':' + actorId}
               lang={lang}
               desk={desk}
-              onSelectThreadToDesk={(th) => {
+              active={focusedThread}
+              review={offerReview}
+              quiet={reducedMotion}
+              busy={planningBusy || sendingOffer}
+              onReview={handleManualProposeSlot}
+              onThread={handleSelectThread}
+              onDemoInbox={() => setSimOpen(true)}
+              onDraft={() => {
+                handleReturnToDraft();
                 setZoomLevel('desk');
                 setViewMode('spatial');
-                handleSelectThread(th);
+                navigateUrl(`/office/${desk.office.slug}/desk`);
               }}
-              onReturnToDesk={() => {
+              onDesk={() => {
                 setZoomLevel('desk');
+                setViewMode('spatial');
                 navigateUrl(`/office/${desk.office.slug}/desk`);
               }}
             />
@@ -1344,27 +1390,7 @@ function WorkspaceShell({
                 )}
 
                 {/* Synthetic Intelligence Plan / Offer Review */}
-                {activePlan && (
-                  <OfferReviewSurface
-                    key={activePlan.id}
-                    manualStart={manualStart}
-                    onSelectStart={setManualStart}
-                    lang={lang}
-                    plan={activePlan}
-                    availability={desk.availabilityThursday}
-                    teamWorkload={desk.teamWorkload}
-                    canWrite={canWrite}
-                    reducedMotion={reducedMotion}
-                    sending={sendingOffer}
-                    errorMsg={offerError}
-                    onSelectThreadFromPlan={(tid) => {
-                      const match = desk.threads.find((th) => th.id === tid);
-                      if (match) handleSelectThread(match);
-                    }}
-                    onSendOffer={handleSendOffer}
-                    onClose={() => setActivePlan(null)}
-                  />
-                )}
+                {offerReview}
 
                 {/* Focused Customer Request & Prior Thread */}
                 {focusedThread && !activePlan && (
@@ -1768,7 +1794,7 @@ function WorkspaceShell({
                 <Search className="mr-1 inline h-3.5 w-3.5" /> Search
               </button>
               <button type="button" onClick={() => { setMobileTeamOpen(false); setZoomLevel('studio3d'); }} className="min-h-[44px] rounded-lg border border-[#142328]/18 bg-[#FBF8F1] text-xs font-semibold text-[#006456]">
-                <Box className="mr-1 inline h-3.5 w-3.5" /> 3D Studio
+                <Box className="mr-1 inline h-3.5 w-3.5" /> {bn ? '৩ডি অফিস' : '3D Office'}
               </button>
               <button type="button" onClick={() => { setMobileTeamOpen(false); setAiLabInitialTab('chat'); setZoomLevel('ailab'); }} className="min-h-[44px] rounded-lg border border-[#142328]/18 bg-[#FBF8F1] text-xs font-semibold text-[#006456]">
                 <Sparkles className="mr-1 inline h-3.5 w-3.5" /> AI & Media Lab

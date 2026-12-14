@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Clock } from 'lucide-react';
 import { fetchPublicOffer, respondPublicOfferApi } from '../lib/api.ts';
+import { playBookingConfirmedSound, playBookingConflictSound } from '../lib/audioFeedback.ts';
 
 interface PublicOfferViewProps {
   token: string;
@@ -40,6 +41,11 @@ export function PublicOfferView({ token }: PublicOfferViewProps) {
         choice,
         expectedVersion: offer.version,
       });
+      if (res.outcome === 'confirmed') {
+        playBookingConfirmedSound();
+      } else {
+        playBookingConflictSound();
+      }
       setOutcomeMsg(
         res.outcome === 'confirmed'
           ? `Confirmed! Booking ${res.bookingId} locked on calendar.`
@@ -48,6 +54,7 @@ export function PublicOfferView({ token }: PublicOfferViewProps) {
       const updated = await fetchPublicOffer(token);
       setOffer(updated);
     } catch (err) {
+      playBookingConflictSound();
       setError(err instanceof Error ? err.message : 'Unable to respond.');
     } finally {
       setBusy(false);

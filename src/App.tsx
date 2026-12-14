@@ -17,6 +17,8 @@ import {
   Search,
   Sparkles,
   UserCheck,
+  Volume2,
+  VolumeX,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -56,6 +58,16 @@ import {
   runFocusUnfold,
   runRoomEntrance,
 } from './lib/motion.ts';
+import {
+  isSoundEnabled,
+  playBookingConfirmedSound,
+  playBookingConflictSound,
+  playOfferSentSound,
+  playThreadHoverSound,
+  playThreadReturnSound,
+  playThreadSelectSound,
+  setSoundEnabled,
+} from './lib/audioFeedback.ts';
 import { AgencyPortfolioView } from './components/AgencyPortfolioView.tsx';
 import { CleanOfficeOnboarding } from './components/CleanOfficeOnboarding.tsx';
 import { CommandPaletteModal } from './components/CommandPaletteModal.tsx';
@@ -190,6 +202,7 @@ function WorkspaceShell({
   const [mobileSlotsOpen, setMobileSlotsOpen] = useState(false);
   const [mobileTeamOpen, setMobileTeamOpen] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [soundEnabled, setSoundEnabledState] = useState<boolean>(() => isSoundEnabled());
   const [disconnectedMode, setDisconnectedMode] = useState(false);
   const [uncertainOutbox, setUncertainOutbox] = useState<{
     threadId: string;
@@ -346,6 +359,7 @@ function WorkspaceShell({
 
   const handleSelectThread = useCallback(
     (th: ThreadSummary) => {
+      playThreadSelectSound();
       setFocusedThreadId(th.id);
       setActivePlan(null);
       setOfferError(null);
@@ -357,6 +371,7 @@ function WorkspaceShell({
   );
 
   const handleReturnToDraft = useCallback(() => {
+    playThreadReturnSound();
     setFocusedThreadId(null);
     setActivePlan(null);
     setOfferError(null);
@@ -429,6 +444,7 @@ function WorkspaceShell({
     setOfferError(null);
     try {
       await createOfferApi(desk.office.slug, actorId, idemKey, payload);
+      playOfferSentSound();
       setActivePlan(null);
       setUncertainOutbox(null);
       await loadWorkspace(actorId, desk.office.slug);
@@ -439,6 +455,7 @@ function WorkspaceShell({
       );
       setSimOpen(true);
     } catch (err) {
+      playBookingConflictSound();
       setOfferError(err instanceof Error ? err.message : 'Unable to send offer.');
     } finally {
       setSendingOffer(false);
@@ -458,12 +475,14 @@ function WorkspaceShell({
         approvalDigest: uncertainOutbox.approvalDigest,
         proposalId: uncertainOutbox.proposalId,
       });
+      playOfferSentSound();
       setUncertainOutbox(null);
       setOfferError(null);
       setActivePlan(null);
       await loadWorkspace(actorId, desk.office.slug);
       setToastMsg('Reconciled & delivered safely to Demo Inbox with original Idempotency-Key.');
     } catch (err) {
+      playBookingConflictSound();
       setOfferError(err instanceof Error ? err.message : 'Reconciliation failed.');
     } finally {
       setSendingOffer(false);
@@ -487,20 +506,25 @@ function WorkspaceShell({
         { choice, expectedVersion: offer.version, suggestedText }
       );
       if (res.outcome === 'confirmed') {
+        playBookingConfirmedSound();
         setSimFeedback(
           res.exceptionNote
             ? `Confirmed! ${res.exceptionNote}`
             : `Confirmed booking ${res.bookingId}! Assigned prep task to ${res.assigneeName || 'assignee'}.`
         );
       } else if (res.outcome === 'declined') {
+        playBookingConflictSound();
         setSimFeedback('Customer declined. Opportunity remains open with zero task assigned.');
       } else if (res.outcome === 'needs_review') {
+        playOfferSentSound();
         setSimFeedback('Ambiguous alternate time received — thread flagged for human review (not booked).');
       } else if (res.outcome === 'expired') {
+        playBookingConflictSound();
         setSimFeedback('Offer link expired cleanly; no booking or handoff created.');
       }
       await loadWorkspace(actorId, desk.office.slug);
     } catch (err) {
+      playBookingConflictSound();
       if (err instanceof ApiError && err.status === 409) {
         setSimFeedback(`Conflict (409): ${err.message}`);
         await loadWorkspace(actorId, desk.office.slug);
@@ -532,12 +556,14 @@ function WorkspaceShell({
           expectedVersion: offer.version,
         }),
       ]);
+      playBookingConfirmedSound();
       const bookingIds = new Set(results.map((r) => r.bookingId));
       setSimFeedback(
         `Replayed acceptance 3x with Idempotency-Key: exactly ${bookingIds.size} booking committed (${results[0].bookingId}), zero duplicates.`
       );
       await loadWorkspace(actorId, desk.office.slug);
     } catch (err) {
+      playBookingConflictSound();
       setSimFeedback(err instanceof Error ? err.message : 'Replay check failed.');
     } finally {
       setSimBusy(false);
@@ -816,6 +842,29 @@ function WorkspaceShell({
               {pendingOffersCount > 0 && (
                 <span className="font-mono-tabular font-bold">({pendingOffersCount})</span>
               )}
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={soundEnabled}
+              onClick={() => {
+                const next = !soundEnabled;
+                setSoundEnabled(next);
+                setSoundEnabledState(next);
+              }}
+              className={`inline-flex min-h-[34px] items-center gap-1 rounded-md border px-2.5 py-1 font-medium whitespace-nowrap shrink-0 ${
+                soundEnabled
+                  ? 'border-[#142328]/16 bg-[#FBF8F1] text-[#142328] hover:bg-white'
+                  : 'border-[#8A460C]/35 bg-[#F7ECDF] text-[#8A460C]'
+              }`}
+              title="Toggle subtle Web Audio feedback"
+            >
+              {soundEnabled ? (
+                <Volume2 className="h-3.5 w-3.5 text-[#006456]" aria-hidden="true" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>Sound: {soundEnabled ? 'On' : 'Off'}</span>
             </button>
 
             <button
@@ -1120,6 +1169,7 @@ function WorkspaceShell({
                           }}
                           onMouseEnter={(e) => {
                             setHoveredThread({ id: th.id, assignedUserId: th.assignedUserId });
+                            playThreadHoverSound();
                             hoverThreadCard(
                               roomStageRef.current,
                               e.currentTarget,
@@ -1142,6 +1192,7 @@ function WorkspaceShell({
                           }}
                           onFocus={(e) => {
                             setHoveredThread({ id: th.id, assignedUserId: th.assignedUserId });
+                            playThreadHoverSound();
                             hoverThreadCard(
                               roomStageRef.current,
                               e.currentTarget,

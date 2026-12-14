@@ -277,3 +277,145 @@ export function resetDemoApi() {
 export function setDemoClockApi(iso: string) {
   return requestJson<{ demoClockIso: string }>('/api/v1/demo/clock', { method: 'POST', body: JSON.stringify({ iso }) });
 }
+
+export interface DecisionEvaluationResult {
+  model: string;
+  officeId: string;
+  answers: {
+    escalate?: { type: 'noul'; noul: number; confidence: number };
+    routing?: { type: 'choice'; choice: string; confidence: number; probabilities: Record<string, number> };
+    priority_score?: {
+      type: 'score';
+      score: number;
+      confidence: number;
+      legend: Record<string, string>;
+      probabilities: Record<string, number>;
+    };
+  };
+}
+
+export function evaluateDecisionApi(
+  officeKey: string,
+  actorId: string,
+  payload: {
+    subjectText?: string;
+    threadId?: string | null;
+    noulPrompt?: string;
+    choicePrompt?: string;
+    choiceOptions?: Record<string, string>;
+    scorePrompt?: string;
+    scoreCriteria?: string[];
+  }
+) {
+  return requestJson<DecisionEvaluationResult>(
+    `/api/v1/offices/${encodeURIComponent(officeKey)}/ai/decisions`,
+    { method: 'POST', body: JSON.stringify(payload) },
+    actorId
+  );
+}
+
+export function createGenieSessionApi(officeKey: string, actorId: string) {
+  return requestJson<{ interactionId: string; authToken: string; expiresAt: string; model: string }>(
+    `/api/v1/offices/${encodeURIComponent(officeKey)}/ai/genie/session`,
+    { method: 'POST', body: JSON.stringify({}) },
+    actorId
+  );
+}
+
+export function analyzeDocumentApi(
+  officeKey: string,
+  actorId: string,
+  payload: { fileName: string; mimeType: string; base64Data: string; prompt?: string }
+) {
+  return requestJson<{ model: string; fileName: string; mimeType: string; analysis: string }>(
+    `/api/v1/offices/${encodeURIComponent(officeKey)}/ai/analyze-doc`,
+    { method: 'POST', body: JSON.stringify(payload) },
+    actorId
+  );
+}
+
+export function semanticSearchApi(
+  officeKey: string,
+  actorId: string,
+  payload: {
+    queryText?: string;
+    mediaBase64?: string;
+    mediaMimeType?: string;
+    customCandidates?: Array<{ id: string; title: string; body: string }>;
+  }
+) {
+  return requestJson<{
+    model: string;
+    officeId: string;
+    dimensions: number;
+    matches: Array<{ id: string; kind: string; title: string; snippet: string; similarity: number }>;
+  }>(
+    `/api/v1/offices/${encodeURIComponent(officeKey)}/ai/embed-search`,
+    { method: 'POST', body: JSON.stringify(payload) },
+    actorId
+  );
+}
+
+export function studioChatApi(
+  officeKey: string,
+  actorId: string,
+  payload: {
+    model?: string;
+    systemInstruction?: string;
+    history?: Array<{ role: 'user' | 'model'; text: string }>;
+    message: string;
+    includeOfficeContext?: boolean;
+    groundingMode?: 'none' | 'search' | 'maps';
+    latitude?: number;
+    longitude?: number;
+  }
+) {
+  return requestJson<{
+    model: string;
+    reply: string;
+    searchSources: Array<{ title: string; uri: string }>;
+    mapSources: Array<{ title: string; uri: string; snippets: string[] }>;
+    webSearchQueries: string[];
+  }>(
+    `/api/v1/offices/${encodeURIComponent(officeKey)}/ai/chat`,
+    { method: 'POST', body: JSON.stringify(payload) },
+    actorId
+  );
+}
+
+export function generateMusicApi(
+  officeKey: string,
+  actorId: string,
+  payload: { prompt: string; mode?: 'clip' | 'pro'; imageBase64?: string; imageMimeType?: string }
+) {
+  return requestJson<{ model: string; audioMimeType: string; audioDataUrl: string; lyrics: string }>(
+    `/api/v1/offices/${encodeURIComponent(officeKey)}/ai/music`,
+    { method: 'POST', body: JSON.stringify(payload) },
+    actorId
+  );
+}
+
+export function generateVideoApi(
+  officeKey: string,
+  actorId: string,
+  payload: { prompt: string; aspectRatio?: '16:9' | '9:16'; imageBase64?: string; imageMimeType?: string }
+) {
+  return requestJson<{ model: string; aspectRatio: string; videoDataUrl: string }>(
+    `/api/v1/offices/${encodeURIComponent(officeKey)}/ai/video`,
+    { method: 'POST', body: JSON.stringify(payload) },
+    actorId
+  );
+}
+
+export function transcribeAudioApi(
+  officeKey: string,
+  actorId: string,
+  payload: { base64Data: string; mimeType: string; fileName: string }
+) {
+  return requestJson<{ model: string; fileName: string; transcript: string }>(
+    `/api/v1/offices/${encodeURIComponent(officeKey)}/ai/transcribe`,
+    { method: 'POST', body: JSON.stringify(payload) },
+    actorId
+  );
+}
+

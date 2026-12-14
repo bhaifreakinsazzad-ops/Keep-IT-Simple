@@ -2,8 +2,20 @@ import 'dotenv/config';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
+import {
+  analyzeUploadedDocument,
+  attachLiveWebSockets,
+  createGenieSession,
+  generateLyriaMusic,
+  generateOmniVideo,
+  runDecisionEvaluation,
+  runSemanticMatch,
+  runStudioChat,
+  transcribeAudioFile,
+} from './src/server/aiStudio.ts';
 import { createDatabase } from './src/server/db.ts';
 import {
   cancelBooking,
@@ -37,7 +49,7 @@ const db = createDatabase();
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '50mb' }));
 
   app.use((req: Request, res: Response, next: NextFunction) => {
     const reqId = req.header('x-request-id') || `req-${crypto.randomUUID().slice(0, 8)}`;
@@ -324,6 +336,71 @@ async function startServer() {
     })
   );
 
+  // === AI Studio & Multimodal Intelligence Routes ===
+  app.post(
+    '/api/v1/offices/:officeKey/ai/decisions',
+    wrap(async (req, res) => {
+      const data = await runDecisionEvaluation(db, String(req.params.officeKey), actorHeader(req), req.body || {});
+      sendOk(res, data);
+    })
+  );
+
+  app.post(
+    '/api/v1/offices/:officeKey/ai/genie/session',
+    wrap(async (req, res) => {
+      const data = await createGenieSession(db, String(req.params.officeKey), actorHeader(req));
+      sendOk(res, data);
+    })
+  );
+
+  app.post(
+    '/api/v1/offices/:officeKey/ai/analyze-doc',
+    wrap(async (req, res) => {
+      const data = await analyzeUploadedDocument(db, String(req.params.officeKey), actorHeader(req), req.body || {});
+      sendOk(res, data);
+    })
+  );
+
+  app.post(
+    '/api/v1/offices/:officeKey/ai/embed-search',
+    wrap(async (req, res) => {
+      const data = await runSemanticMatch(db, String(req.params.officeKey), actorHeader(req), req.body || {});
+      sendOk(res, data);
+    })
+  );
+
+  app.post(
+    '/api/v1/offices/:officeKey/ai/chat',
+    wrap(async (req, res) => {
+      const data = await runStudioChat(db, String(req.params.officeKey), actorHeader(req), req.body || {});
+      sendOk(res, data);
+    })
+  );
+
+  app.post(
+    '/api/v1/offices/:officeKey/ai/music',
+    wrap(async (req, res) => {
+      const data = await generateLyriaMusic(db, String(req.params.officeKey), actorHeader(req), req.body || {});
+      sendOk(res, data);
+    })
+  );
+
+  app.post(
+    '/api/v1/offices/:officeKey/ai/video',
+    wrap(async (req, res) => {
+      const data = await generateOmniVideo(db, String(req.params.officeKey), actorHeader(req), req.body || {});
+      sendOk(res, data);
+    })
+  );
+
+  app.post(
+    '/api/v1/offices/:officeKey/ai/transcribe',
+    wrap(async (req, res) => {
+      const data = await transcribeAudioFile(db, String(req.params.officeKey), actorHeader(req), req.body || {});
+      sendOk(res, data);
+    })
+  );
+
   // Error handler
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const requestId = res.locals.requestId || 'unknown';
@@ -363,7 +440,10 @@ async function startServer() {
     }
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = http.createServer(app);
+  attachLiveWebSockets(server);
+
+  server.listen(PORT, '0.0.0.0', () => {
     console.log(`Keep IT Simple listening on http://0.0.0.0:${PORT}`);
   });
 }

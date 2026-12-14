@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { User as FirebaseUser } from 'firebase/auth';
 import {
   ArrowLeft,
+  Box,
   Building2,
   Calendar,
   CheckCircle2,
   Clock,
+  Cloud,
   Columns,
   Inbox,
   Layers,
@@ -43,12 +46,21 @@ import {
   toggleTaskApi,
   type SessionData,
 } from './lib/api.ts';
-import { formatMoney, formatTimeDhaka, t, toBnDigits } from './lib/i18n.ts';
-import { bindRoomParallax, hoverDeskItem, hoverThreadCard, runFocusUnfold, runRoomEntrance } from './lib/motion.ts';
+import { subscribeCloudAuth } from './lib/firebase.ts';
+import { formatMoney, formatTimeDhaka, t } from './lib/i18n.ts';
+import {
+  bindRoomParallax,
+  hoverDeskItem,
+  hoverThreadCard,
+  pressThreadCard,
+  runFocusUnfold,
+  runRoomEntrance,
+} from './lib/motion.ts';
 import { AgencyPortfolioView } from './components/AgencyPortfolioView.tsx';
 import { CleanOfficeOnboarding } from './components/CleanOfficeOnboarding.tsx';
 import { CommandPaletteModal } from './components/CommandPaletteModal.tsx';
 import { DemoSimulatorDrawer } from './components/DemoSimulatorDrawer.tsx';
+import { GeminiCapabilitiesHub } from './components/GeminiCapabilitiesHub.tsx';
 import { MorningRoomBackdrop } from './components/MorningRoomBackdrop.tsx';
 import { OfferReviewSurface } from './components/OfferReviewSurface.tsx';
 import { ProposalDeskEditor } from './components/ProposalDeskEditor.tsx';
@@ -56,7 +68,37 @@ import { PublicFormView } from './components/PublicFormView.tsx';
 import { PublicOfferView } from './components/PublicOfferView.tsx';
 import { SpatialSightlines } from './components/SpatialSightlines.tsx';
 import { StandardListView, type ListTab } from './components/StandardListView.tsx';
+import { ThreeStudioView } from './components/ThreeStudioView.tsx';
 import { WallTimeline } from './components/WallTimeline.tsx';
+
+class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-[#F5F1E8] p-6 text-[#142328]">
+          <div className="max-w-lg rounded-2xl border border-[#8A460C]/40 bg-[#FBF8F1] p-6 shadow-sm">
+            <h1 className="font-display text-xl font-bold text-[#8A460C]">Workspace Recovery</h1>
+            <p className="mt-2 break-words text-sm text-[#46575D]">{this.state.error.message}</p>
+            <button
+              type="button"
+              onClick={() => this.setState({ error: null })}
+              className="mt-4 rounded-xl bg-[#006456] px-4 py-2 text-xs font-semibold text-white"
+            >
+              Restore Workspace
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 function parseRoute(pathname: string): {
   kind: 'public_form' | 'public_offer' | 'agency' | 'office';
@@ -98,7 +140,11 @@ export default function App() {
     return <PublicOfferView token={route.token} />;
   }
 
-  return <WorkspaceShell initialRoute={route} />;
+  return (
+    <AppErrorBoundary>
+      <WorkspaceShell initialRoute={route} />
+    </AppErrorBoundary>
+  );
 }
 
 function WorkspaceShell({
@@ -115,9 +161,11 @@ function WorkspaceShell({
   const [listTab, setListTab] = useState<ListTab>(
     initialRoute.tab && initialRoute.tab !== 'desk' ? initialRoute.tab : 'inbox'
   );
-  const [zoomLevel, setZoomLevel] = useState<'desk' | 'team' | 'agency'>(
+  const [zoomLevel, setZoomLevel] = useState<'desk' | 'team' | 'agency' | 'studio3d' | 'ailab'>(
     initialRoute.kind === 'agency' ? 'agency' : 'desk'
   );
+  const [aiLabInitialTab, setAiLabInitialTab] = useState<'chat' | 'decisions' | 'docs' | 'voice' | 'media' | 'cloud'>('chat');
+  const [cloudUser, setCloudUser] = useState<FirebaseUser | null>(null);
 
   const [session, setSession] = useState<SessionData | null>(null);
   const [desk, setDesk] = useState<DeskPayload | null>(null);
@@ -200,6 +248,10 @@ function WorkspaceShell({
   useEffect(() => {
     loadWorkspace(actorId, officeSlug);
   }, [actorId, officeSlug, loadWorkspace]);
+
+  useEffect(() => {
+    return subscribeCloudAuth(setCloudUser);
+  }, []);
 
   // Run anime.js room entrance once desk mounts
   useEffect(() => {
@@ -662,6 +714,29 @@ function WorkspaceShell({
             )}
             <button
               type="button"
+              onClick={() => setZoomLevel('studio3d')}
+              className={`inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
+                zoomLevel === 'studio3d' ? 'text-[#006456] underline underline-offset-4' : 'text-[#46575D] hover:text-[#142328]'
+              }`}
+            >
+              <Box className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>3D Studio</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAiLabInitialTab('chat');
+                setZoomLevel('ailab');
+              }}
+              className={`inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
+                zoomLevel === 'ailab' ? 'text-[#006456] underline underline-offset-4' : 'text-[#46575D] hover:text-[#142328]'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>AI & Media Lab</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setCmdOpen(true)}
               className="inline-flex items-center gap-1.5 text-[#46575D] hover:text-[#142328] whitespace-nowrap shrink-0"
             >
@@ -670,8 +745,24 @@ function WorkspaceShell({
             </button>
           </nav>
 
-          {/* Zone 3: Primary action — Language toggle */}
+          {/* Zone 3: Primary actions — Cloud Sync badge + Language toggle */}
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setAiLabInitialTab('cloud');
+                setZoomLevel('ailab');
+              }}
+              title={cloudUser ? `Signed in: ${cloudUser.email || cloudUser.displayName}` : 'Cloud Sync'}
+              className={`hidden sm:inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold whitespace-nowrap shrink-0 ${
+                cloudUser
+                  ? 'border-[#006456]/40 bg-[#E2F1EE] text-[#006456]'
+                  : 'border-[#142328]/18 bg-[#FBF8F1] text-[#46575D] hover:text-[#142328]'
+              }`}
+            >
+              <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{cloudUser ? 'Cloud Synced' : 'Cloud'}</span>
+            </button>
             <button
               type="button"
               onClick={() => setLang((prev) => (prev === 'en' ? 'bn' : 'en'))}
@@ -838,7 +929,56 @@ function WorkspaceShell({
           </div>
         ) : loading && !desk ? (
           <div className="py-20 text-center text-sm text-[#46575D]">Opening workspace…</div>
-        ) : desk && zoomLevel !== 'desk' ? (
+        ) : desk && zoomLevel === 'studio3d' ? (
+          <ThreeStudioView
+            lang={lang}
+            desk={desk}
+            onSelectThreadToDesk={(th) => {
+              setZoomLevel('desk');
+              setViewMode('spatial');
+              handleSelectThread(th);
+            }}
+            onReturnToDesk={() => {
+              setZoomLevel('desk');
+              navigateUrl(`/office/${desk.office.slug}/desk`);
+            }}
+          />
+        ) : desk && zoomLevel === 'ailab' ? (
+          <GeminiCapabilitiesHub
+            lang={lang}
+            desk={desk}
+            actorId={actorId}
+            cloudUser={cloudUser}
+            initialTab={aiLabInitialTab}
+            onSelectThreadToDesk={(th) => {
+              setZoomLevel('desk');
+              setViewMode('spatial');
+              handleSelectThread(th);
+            }}
+            onRestoreCloudDraft={(docTitle, content) => {
+              setDesk((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      deskState: {
+                        ...prev.deskState,
+                        docTitle,
+                        content,
+                      },
+                    }
+                  : prev
+              );
+              saveDeskStateApi(desk.office.slug, actorId, { docTitle, content }).catch(() => {});
+              setZoomLevel('desk');
+              setViewMode('spatial');
+              setToastMsg(`Loaded "${docTitle}" from Cloud Firestore onto desk.`);
+            }}
+            onReturnToDesk={() => {
+              setZoomLevel('desk');
+              navigateUrl(`/office/${desk.office.slug}/desk`);
+            }}
+          />
+        ) : desk && (zoomLevel === 'team' || zoomLevel === 'agency') ? (
           <AgencyPortfolioView
             mode={zoomLevel}
             lang={lang}
@@ -1011,6 +1151,7 @@ function WorkspaceShell({
                               reducedMotion
                             );
                           }}
+                          onPointerDown={(e) => pressThreadCard(e.currentTarget, reducedMotion)}
                           onBlur={(e) => {
                             if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
                             setHoveredThread((prev) => (prev?.id === th.id ? null : prev));
@@ -1031,7 +1172,7 @@ function WorkspaceShell({
                                 : 'border-[#142328]/14 bg-[#F5F1E8]/90'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="thread-card-header spatial-plane flex items-center justify-between gap-2">
                             <span className="flex items-center gap-2 font-display text-sm font-semibold text-[#142328]">
                               <span
                                 className={`h-2 w-2 rounded-full ${
@@ -1075,7 +1216,7 @@ function WorkspaceShell({
                             <button
                               type="button"
                               onClick={() => (isFocused ? handleReturnToDraft() : handleSelectThread(th))}
-                              className="min-h-[36px] rounded-lg border border-[#142328]/18 bg-white px-2.5 py-1 text-xs font-semibold text-[#006456] shadow-2xs hover:bg-[#E2F1EE] whitespace-nowrap shrink-0"
+                              className="thread-card-cta spatial-plane min-h-[36px] rounded-lg border border-[#142328]/18 bg-white px-2.5 py-1 text-xs font-semibold text-[#006456] shadow-2xs hover:bg-[#E2F1EE] whitespace-nowrap shrink-0"
                             >
                               {isFocused ? t(lang, 'returnToDraft') : t(lang, 'bringToDesk')}
                             </button>
@@ -1167,6 +1308,16 @@ function WorkspaceShell({
 
                       {canWrite && (
                         <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAiLabInitialTab('decisions');
+                              setZoomLevel('ailab');
+                            }}
+                            className="thread-action-btn spatial-plane min-h-[40px] rounded-lg border border-[#142328]/18 bg-[#F5F1E8] px-3 py-1.5 text-xs font-semibold text-[#142328] hover:bg-white whitespace-nowrap shrink-0"
+                          >
+                            AI Score
+                          </button>
                           {desk.availabilityThursday
                             .filter((s) => s.available && (s.startsAt.includes('16:30') || s.startsAt.includes('17:00')))
                             .map((slot) => (
@@ -1369,7 +1520,7 @@ function WorkspaceShell({
       </main>
 
       {/* Front-Edge Command Bar ("What needs doing?" / "কী করতে চান?") + Spatial/List View Toggle */}
-      {desk && !accessDeniedMsg && (
+      {desk && !accessDeniedMsg && zoomLevel !== 'studio3d' && zoomLevel !== 'ailab' && (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#142328]/18 bg-[#FBF8F1]/94 px-4 py-2.5 shadow-[0_-12px_36px_-16px_rgba(20,35,40,0.18)] backdrop-blur-sm">
           <div className="mx-auto max-w-[1440px] space-y-2">
             {/* Quick bilingual sample prompts */}
@@ -1535,8 +1686,11 @@ function WorkspaceShell({
               <button type="button" onClick={() => { setMobileTeamOpen(false); setCmdOpen(true); }} className="min-h-[44px] rounded-lg border border-[#142328]/18 bg-[#FBF8F1] text-xs font-semibold">
                 <Search className="mr-1 inline h-3.5 w-3.5" /> Search
               </button>
-              <button type="button" onClick={() => { setMobileTeamOpen(false); setViewMode('list'); setListTab('rules'); }} className="min-h-[44px] rounded-lg border border-[#142328]/18 bg-[#FBF8F1] text-xs font-semibold">
-                <Calendar className="mr-1 inline h-3.5 w-3.5" /> Rules & Form
+              <button type="button" onClick={() => { setMobileTeamOpen(false); setZoomLevel('studio3d'); }} className="min-h-[44px] rounded-lg border border-[#142328]/18 bg-[#FBF8F1] text-xs font-semibold text-[#006456]">
+                <Box className="mr-1 inline h-3.5 w-3.5" /> 3D Studio
+              </button>
+              <button type="button" onClick={() => { setMobileTeamOpen(false); setAiLabInitialTab('chat'); setZoomLevel('ailab'); }} className="min-h-[44px] rounded-lg border border-[#142328]/18 bg-[#FBF8F1] text-xs font-semibold text-[#006456]">
+                <Sparkles className="mr-1 inline h-3.5 w-3.5" /> AI & Media Lab
               </button>
             </div>
           </div>

@@ -1,6 +1,6 @@
 {
   "name": "Keep IT Simple",
   "description": "Keep IT Simple by How to Keep It Simple — unmasked spatial agency and customer operations workspace.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Search, X } from 'lucide-react';
-import { searchOfficeApi } from '../lib/api.ts';
+import { Search, Sparkles, X } from 'lucide-react';
+import { searchOfficeApi, semanticSearchApi } from '../lib/api.ts';
 
 interface CommandPaletteModalProps {
   officeSlug: string;
@@ -8,7 +8,7 @@ interface CommandPaletteModalProps {
   actorId: string;
   onClose: () => void;
   onSwitchView: (mode: 'spatial' | 'list') => void;
-  onSwitchZoom: (zoom: 'desk' | 'team' | 'agency') => void;
+  onSwitchZoom: (zoom: 'desk' | 'team' | 'agency' | 'studio3d' | 'ailab') => void;
 }
 
 export function CommandPaletteModal({
@@ -24,6 +24,10 @@ export function CommandPaletteModal({
     contacts: Array<{ id: string; name: string; email: string }>;
     tasks: Array<{ id: string; title: string; status: string; due_at: string }>;
   }>({ contacts: [], tasks: [] });
+  const [semanticMatches, setSemanticMatches] = useState<
+    Array<{ id: string; kind: string; title: string; similarity: number }>
+  >([]);
+  const [semanticBusy, setSemanticBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -37,6 +41,20 @@ export function CommandPaletteModal({
     }, 120);
     return () => window.clearTimeout(timer);
   }, [officeSlug, query, actorId]);
+
+  const handleSemanticMatch = async () => {
+    if (!query.trim()) return;
+    setSemanticBusy(true);
+    setError(null);
+    try {
+      const res = await semanticSearchApi(officeSlug, actorId, { queryText: query.trim() });
+      setSemanticMatches(res.matches.slice(0, 4));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Semantic search failed');
+    } finally {
+      setSemanticBusy(false);
+    }
+  };
 
   return (
     <div
@@ -54,6 +72,15 @@ export function CommandPaletteModal({
             placeholder={`Search contacts & tasks inside ${officeName} only…`}
             className="flex-1 bg-transparent text-sm text-[#142328] focus:outline-none"
           />
+          <button
+            type="button"
+            disabled={semanticBusy || !query.trim()}
+            onClick={handleSemanticMatch}
+            className="inline-flex items-center gap-1 rounded-lg bg-[#006456] px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40"
+          >
+            <Sparkles className="h-3 w-3" aria-hidden="true" />
+            <span>{semanticBusy ? 'Matching…' : 'AI Match'}</span>
+          </button>
           <button
             type="button"
             onClick={onClose}
@@ -88,17 +115,38 @@ export function CommandPaletteModal({
           <button
             type="button"
             onClick={() => {
-              onSwitchZoom('agency');
+              onSwitchZoom('studio3d');
               onClose();
             }}
-            className="rounded-lg border border-[#142328]/16 bg-[#F5F1E8] px-2.5 py-1 text-xs font-medium text-[#142328]"
+            className="rounded-lg border border-[#142328]/16 bg-[#F5F1E8] px-2.5 py-1 text-xs font-medium text-[#006456]"
           >
-            Zoom to Riverlight Agency
+            Open 3D Studio
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onSwitchZoom('ailab');
+              onClose();
+            }}
+            className="rounded-lg border border-[#142328]/16 bg-[#F5F1E8] px-2.5 py-1 text-xs font-medium text-[#006456]"
+          >
+            Open AI & Media Lab
           </button>
         </div>
 
         <div className="mt-3 max-h-64 space-y-3 overflow-y-auto">
           {error && <p className="text-xs font-medium text-[#8A460C]">{error}</p>}
+          {semanticMatches.length > 0 && (
+            <div>
+              <p className="text-xs font-semibold text-[#006456]">Semantic Matches (gemini-embedding-2)</p>
+              {semanticMatches.map((m) => (
+                <div key={m.id} className="mt-1 flex items-center justify-between rounded-lg bg-[#E2F1EE] px-3 py-2 text-xs">
+                  <span className="font-semibold text-[#142328]">{m.title}</span>
+                  <span className="font-mono-tabular text-[#006456]">{(m.similarity * 100).toFixed(0)}%</span>
+                </div>
+              ))}
+            </div>
+          )}
           <div>
             <p className="text-xs font-semibold text-[#46575D]">Contacts in {officeName}</p>
             {results.contacts.length === 0 ? (
@@ -130,3 +178,4 @@ export function CommandPaletteModal({
     </div>
   );
 }
+

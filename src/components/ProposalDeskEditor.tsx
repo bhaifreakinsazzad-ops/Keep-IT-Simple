@@ -66,10 +66,12 @@ export function ProposalDeskEditor({
       : '';
 
   return (
-    <div className="proposal-editor-card spatial-plane flex h-full flex-col rounded-xl border border-[#142328]/14 bg-[#FBF8F1] p-5 shadow-xs">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#142328]/10 pb-3">
+    <div className="proposal-editor-card spatial-plane paper-sheet-card flex h-full flex-col rounded-2xl border border-[#142328]/16 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#142328]/10 pb-3.5">
         <div className="flex items-center gap-2.5">
-          <FileText className="h-4 w-4 text-[#006456]" aria-hidden="true" />
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#006456]/12 text-[#006456]">
+            <FileText className="h-4 w-4" aria-hidden="true" />
+          </span>
           <h2 className="font-display text-lg font-semibold text-[#142328]">{deskState.docTitle}</h2>
         </div>
 

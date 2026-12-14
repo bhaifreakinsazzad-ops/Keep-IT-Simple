@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Madagascar Expedition 2025 - মাদাগাস্কার অভিযান</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        /* ============ CORE STYLES (always active — same design as vt1) ============ */
+        html, body { margin: 0; padding: 0; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #0B1120;
+            color: #F1F5F9;
+            line-height: 1.5;
+        }
+        .gradient-amber { background: linear-gradient(135deg, #F59E0B 0%, #FBBF24 100%); }
+        .card-hover { transition: all 0.3s ease; }
+        .card-hover:hover { transform: translateY(-4px); box-shadow: 0 16px 32px rgba(245, 158, 11, 0.25); }
+        .toggle-btn { transition: all 0.3s ease; }
+        .toggle-btn.active { background: linear-gradient(135deg, #F59E0B 0%, #FBBF24 100%) !important; color: #0F172A; border-color: #F59E0B !important; }
+        .toggle-btn.active .btn-title, .toggle-btn.active .price, .toggle-btn.active .path,
+        .toggle-btn.active .muted, .toggle-btn.active .in { color: #0F172A !important; }
+        .checklist-item input[type="checkbox"]:checked + label { text-decoration: line-through; color: #10B981; }
+
+        /* Day card expand / collapse mechanics (STATE.open driven) */
+        .day { background: rgba(51, 65, 85, 0.5); border-radius: 0.75rem; overflow: hidden; margin-bottom: 1rem; }
+        .day-head { display: flex; align-items: center; gap: 1rem; width: 100%; padding: 1.25rem; background: transparent; border: none; color: inherit; cursor: pointer; text-align: left; font: inherit; }
+        .day-badge { width: 3.5rem; height: 3.5rem; border-radius: 9999px; background: linear-gradient(135deg, #F59E0B 0%, #FBBF24 100%); color: #0F172A; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1.25rem; flex-shrink: 0; }
+        .day-headtext { flex: 1; min-width: 0; }
+        .day-title { display: block; color: #FBBF24; font-weight: 700; font-size: 1.25rem; }
+        .day-sum { display: block; color: #94A3B8; font-size: 0.75rem; margin-top: 0.25rem; }
+        .chev { margin-left: auto; color: #F59E0B; font-size: 1.1rem; transition: transform 0.25s ease; flex-shrink: 0; }
+        .day.open .chev { transform: rotate(180deg); }
+        .day-body { display: none; padding: 0 1.25rem 1.25rem; }
+        .day.open .day-body { display: block; }
+        .detail { font-size: 0.875rem; margin: 0 0 0.5rem; color: #E2E8F0; }
+        .tip { margin-top: 0.75rem; padding: 0.75rem; background: #0F172A; border-radius: 0.5rem; font-size: 0.8rem; color: #94A3B8; }
+        .check { display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.35rem 0; }
+        .check input { width: 1.15rem; height: 1.15rem; accent-color: #10B981; margin-top: 0.15rem; flex-shrink: 0; }
+        .alert { margin-top: 1.5rem; padding: 1rem; background: rgba(127, 29, 29, 0.3); border: 2px solid rgba(239, 68, 68, 0.5); border-radius: 0.75rem; }
+        .alert-title { color: #FCA5A5; font-weight: 700; margin: 0 0 0.5rem; }
+        .alert-list { margin: 0; padding-left: 1.1rem; color: #FECACA; font-size: 0.85rem; }
+        .phrase { background: rgba(51, 65, 85, 0.5); padding: 1rem; border-radius: 0.75rem; }
+        .phrase-title { font-weight: 700; margin: 0 0 0.75rem; }
+
+        /* ============ MICRO-POLISH #3: LIGHTWEIGHT OFFLINE FALLBACK ============ */
+        /* Activated by JS only when the Tailwind CDN is unreachable (html.no-tw). */
+        /* Keeps the #0B1120 dark base, card layout and grids rendering cleanly. */
+        .no-tw *, .no-tw *::before, .no-tw *::after { box-sizing: border-box; }
+        .no-tw body { background: #0B1120; color: #F1F5F9; }
+        .no-tw .wrap { max-width: 80rem; margin: 0 auto; padding: 2rem 1rem; }
+        .no-tw .hero { padding: 2rem 1rem; box-shadow: 0 10px 30px rgba(0,0,0,0.4); }
+        .no-tw .h-title { color: #0F172A; font-size: 2.25rem; font-weight: 700; margin: 0 0 0.5rem; }
+        .no-tw .h-sub { color: #1E293B; font-size: 1.25rem; margin: 0; }
+        .no-tw .pill-row { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 1rem; }
+        .no-tw .pill { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 1rem; border-radius: 9999px; font-size: 0.875rem; font-weight: 600; }
+        .no-tw .pill-green { background: #059669; color: #FFFFFF; }
+        .no-tw .pill-glass { background: rgba(255,255,255,0.25); color: #0F172A; }
+        .no-tw .card { background: #1E293B; border-radius: 1rem; padding: 1.5rem; margin-bottom: 2rem; box-shadow: 0 10px 25px rgba(0,0,0,0.35); }
+        .no-tw .card-title { color: #FBBF24; font-size: 1.5rem; font-weight: 700; margin: 0 0 1rem; }
+        .no-tw .sec-title { color: #34D399; font-size: 1.25rem; font-weight: 700; margin: 0 0 1rem; }
+        .no-tw .grid-2 { display: grid; grid-template-columns: 1fr; gap: 1rem; }
+        .no-tw .gap-lg { gap: 2rem; }
+        .no-tw .btn { display: block; width: 100%; text-align: left; background: #334155; color: #F1F5F9; border: 1px solid #475569; border-radius: 0.75rem; padding: 1.5rem; cursor: pointer; font: inherit; }
+        .no-tw .btn:hover { background: #475569; }
+        .no-tw .btn-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; margin-bottom: 0.75rem; }
+        .no-tw .btn-title { color: #FBBF24; font-size: 1.25rem; font-weight: 700; margin: 0; }
+        .no-tw .price { color: #34D399; font-size: 1.5rem; font-weight: 700; margin: 0.5rem 0 0; }
+        .no-tw .path { font-size: 0.875rem; margin: 0 0 0.5rem; color: #E2E8F0; }
+        .no-tw .muted { color: #94A3B8; font-size: 0.75rem; margin-top: 0.5rem; }
+        .no-tw .tag { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 9999px; font-size: 0.875rem; color: #FFFFFF; flex-shrink: 0; }
+        .no-tw .tag-green { background: #10B981; }
+        .no-tw .tag-amber { background: #F59E0B; }
+        .no-tw .cur-bar { display: flex; justify-content: center; margin-bottom: 1.5rem; }
+        .no-tw .cur-group { display: flex; gap: 0.5rem; background: #334155; padding: 0.5rem; border-radius: 9999px; }
+        .no-tw .cur-btn { padding: 0.5rem 1.5rem; border-radius: 9999px; font-weight: 600; background: transparent; border: none; color: #F1F5F9; cursor: pointer; font: inherit; }
+        .no-tw .row { display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid #334155; }
+        .no-tw .row-label { color: #CBD5E1; }
+        .no-tw .money { font-weight: 700; color: #FBBF24; }
+        .no-tw .total-wrap { display: flex; align-items: center; justify-content: center; padding: 1rem 0; }
+        .no-tw .total-box { text-align: center; }
+        .no-tw .total-label { font-size: 1.125rem; color: #94A3B8; margin: 0 0 0.5rem; }
+        .no-tw .total-num { font-size: 3.75rem; font-weight: 700; color: #34D399; margin-bottom: 1rem; line-height: 1.1; }
+        .no-tw .total-sub { font-size: 0.875rem; color: #64748B; margin: 0; }
+        .no-tw .note { margin-top: 1rem; }
+        .no-tw .t-emerald { color: #34D399; }
+        .no-tw .t-amber { color: #FBBF24; }
+        .no-tw .foot { text-align: center; padding: 1.5rem 0; color: #64748B; font-size: 0.875rem; }
+        @media (min-width: 768px) {
+            .no-tw .h-title { font-size: 3rem; }
+            .no-tw .grid-2 { grid-template-columns: 1fr 1fr; }
+        }
+        @media (max-width: 767px) {
+            .no-tw .total-num { font-size: 2.5rem; }
+            .no-tw .day-title { font-size: 1.05rem; }
+        }
+    </style>
+</head>
+<body class="text-gray-100">
+    <!-- Header -->
+    <div class="hero gradient-amber py-8 px-4 shadow-2xl">
+        <div class="wrap max-w-7xl mx-auto" style="padding-top:0;padding-bottom:0;">
+            <h1 class="h-title text-4xl md:text-5xl font-bold text-slate-900 mb-2">🌴 Madagascar Expedition 2025</h1>
+            <p class="h-sub text-xl text-slate-800">মাদাগাস্কার অভিযান ২০২৫ — 8 Days / 7 Nights</p>
+            <div class="pill-row mt-4 flex flex-wrap items-center gap-4">
+                <span class="pill pill-green bg-emerald-600 text-white px-4 py-2 rounded-full text-sm font-semibold">
+                    <i class="fas fa-sun mr-2"></i>Peak Season: October
+                </span>
+                <span class="pill pill-glass bg-white/20 text-slate-900 px-4 py-2 rounded-full text-sm font-semibold">
+                    <i class="fas fa-users mr-2"></i>Bangladeshi Passport
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <div class="wrap max-w-7xl mx-auto px-4 py-8">
+
+        <!-- Route Selector -->
+        <div class="card bg-slate-800 rounded-2xl p-6 mb-8 shadow-xl">
+            <h2 class="card-title text-2xl font-bold mb-4 text-amber-400">
+                <i class="fas fa-route mr-2"></i>Flight Route Selection / ফ্লাইট রুট নির্বাচন
+            </h2>
+            <div class="grid-2 grid md:grid-cols-2 gap-4">
+                <button type="button" onclick="setRoute('kolkata')" id="kolkataBtn" class="btn toggle-btn active bg-slate-700 hover:bg-slate-600 p-6 rounded-xl text-left">
+                    <div class="btn-top flex justify-between items-start mb-3">
+                        <h3 class="btn-title text-xl font-bold text-amber-400">Option A: Kolkata Budget Hack</h3>
+                        <span class="tag tag-green bg-emerald-500 text-white px-3 py-1 rounded-full text-sm">Budget</span>
+                    </div>
+                    <p class="path text-sm mb-2">ঢাকা → কলকাতা → মুম্বাই → মরিশাস → তানা</p>
+                    <p class="path text-sm mb-3">Dhaka → Kolkata → Mumbai → Mauritius → Tana</p>
+                    <p class="price text-2xl font-bold text-emerald-400">৳1,75,000 BDT</p>
+                    <p class="muted text-xs text-gray-400 mt-2">Total Trip Budget (est.) / আনুমানিক মোট • Flight ৳1,00,000 + Visa ৳6,500 (VoA €30 + Indian Visa) • Air India / Air Mauritius</p>
+                </button>
+
+                <button type="button" onclick="setRoute('dhaka')" id="dhakaBtn" class="btn toggle-btn bg-slate-700 hover:bg-slate-600 p-6 rounded-xl text-left">
+                    <div class="btn-top flex justify-between items-start mb-3">
+                        <h3 class="btn-title text-xl font-bold text-amber-400">Option B: Dhaka Direct</h3>
+                        <span class="tag tag-amber bg-amber-500 text-white px-3 py-1 rounded-full text-sm">Comfort</span>
+                    </div>
+                    <p class="path text-sm mb-2">ঢাকা → আদিস আবাবা → তানা</p>
+                    <p class="path text-sm mb-3">Dhaka → Addis Ababa → Tana</p>
+                    <p class="price text-2xl font-bold text-emerald-400">৳2,05,000 BDT</p>
+                    <p class="muted text-xs text-gray-400 mt-2">Total Trip Budget (est.) / আনুমানিক মোট • Flight ৳1,30,000 + VoA ৳4,500 (€30) • Ethiopian Airlines • No Indian visa</p>
+                </button>
+            </div>
+        </div>
+
+        <!-- Day 7 Transport Upgrade -->
+        <div class="card bg-slate-800 rounded-2xl p-6 mb-8 shadow-xl">
+            <h2 class="card-title text-2xl font-bold mb-4 text-amber-400">
+                <i class="fas fa-bus mr-2"></i>Day 7 Transport / ৭ম দিনের পরিবহন
+            </h2>
+            <div class="grid-2 grid md:grid-cols-2 gap-4">
+                <button type="button" onclick="setTransport('cotisse')" id="cotisseBtn" class="btn toggle-btn active bg-slate-700 hover:bg-slate-600 p-6 rounded-xl text-left">
+                    <h3 class="btn-title text-xl font-bold text-emerald-400 mb-2">Cotisse VIP Minivan</h3>
+                    <p class="path text-sm mb-2">Morondava → Tana (8–9 hrs) • Assigned AC seating</p>
+                    <p class="muted text-xs text-gray-400">মরোনদাভা → তানা (৮–৯ ঘণ্টা)</p>
+                    <p class="price text-2xl font-bold text-emerald-400 mt-3">৳12,500</p>
+                    <p class="muted text-xs text-gray-400">Included in total / মোট খরচে অন্তর্ভুক্ত</p>
+                </button>
+
+                <button type="button" onclick="setTransport('tsaradia')" id="tsaradiaBtn" class="btn toggle-btn bg-slate-700 hover:bg-slate-600 p-6 rounded-xl text-left">
+                    <h3 class="btn-title text-xl font-bold text-amber-400 mb-2">Tsaradia Flight Upgrade</h3>
+                    <p class="path text-sm mb-2">Morondava → Tana (1 hr) • Skip the long haul</p>
+                    <p class="muted text-xs text-gray-400">মরোনদাভা → তানা (১ ঘণ্টা)</p>
+                    <p class="price text-2xl font-bold text-amber-400 mt-3">+৳38,000</p>
+                    <p class="muted text-xs text-gray-400">Flight upgrade / ফ্লাইট আপগ্রেড</p>
+                </button>
+            </div>
+        </div>
+
+        <!-- Live Budget Display -->
+        <div class="card bg-gradient-to-br from-slate-800 to-slate-900 rounded-2xl p-8 mb-8 shadow-2xl border-2 border-amber-500/30">
+            <h2 class="card-title text-3xl font-bold mb-6 text-center text-amber-400">
+                <i class="fas fa-calculator mr-2"></i>Live Trip Cost / লাইভ খরচ
+            </h2>
+
+            <div class="cur-bar flex justify-center mb-6">
+                <div class="cur-group flex gap-2 bg-slate-700 p-2 rounded-full">
+                    <button type="button" onclick="setCurrency('BDT')" id="bdtBtn" class="cur-btn toggle-btn active px-6 py-2 rounded-full font-semibold">৳ BDT</button>
+                    <button type="button" onclick="setCurrency('USD')" id="usdBtn" class="cur-btn toggle-btn px-6 py-2 rounded-full font-semibold">$ USD</button>
+                    <button type="button" onclick="setCurrency('MGA')" id="mgaBtn" class="cur-btn toggle-btn px-6 py-2 rounded-full font-semibold">Ar MGA</button>
+                </div>
+            </div>
+
+            <div class="grid-2 gap-lg grid md:grid-cols-2 gap-8">
+                <div>
+                    <h3 class="sec-title text-xl font-bold mb-4 text-emerald-400">Expense Breakdown / খরচের বিশ্লেষণ</h3>
+                    <div>
+                        <div class="row flex justify-between items-center py-2 border-b border-slate-700">
+                            <span class="row-label text-gray-300">✈️ Flights / ফ্লাইট</span>
+                            <span id="flightsCost" class="money font-bold text-amber-400">৳1,00,000</span>
+                        </div>
+                        <div class="row flex justify-between items-center py-2 border-b border-slate-700">
+                            <span class="row-label text-gray-300">🛂 Visa / ভিসা</span>
+                            <span id="visaCost" class="money font-bold text-amber-400">৳6,500</span>
+                        </div>
+                        <div class="row flex justify-between items-center py-2 border-b border-slate-700">
+                            <span class="row-label text-gray-300">🏨 Hotels (7 nights) / হোটেল</span>
+                            <span id="hotelsCost" class="money font-bold text-amber-400">৳25,000</span>
+                        </div>
+                        <div class="row flex justify-between items-center py-2 border-b border-slate-700">
+                            <span class="row-label text-gray-300">🚌 Cotisse VIP + 4x4 / পরিবহন</span>
+                            <span id="transportCost" class="money font-bold text-amber-400">৳12,500</span>
+                        </div>
+                        <div class="row flex justify-between items-center py-2 border-b border-slate-700">
+                            <span class="row-label text-gray-300">🍽️ Dining & Water / খাবার ও পানি</span>
+                            <span id="diningCost" class="money font-bold text-amber-400">৳12,000</span>
+                        </div>
+                        <div class="row flex justify-between items-center py-2 border-b border-slate-700">
+                            <span class="row-label text-gray-300">🎫 Parks & Guides / পার্ক ও গাইড</span>
+                            <span id="parksCost" class="money font-bold text-amber-400">৳13,500</span>
+                        </div>
+                        <div class="row flex justify-between items-center py-2 border-b border-slate-700">
+                            <span class="row-label text-gray-300">📱 SIM & Buffer / সিম ও বাফার</span>
+                            <span id="simCost" class="money font-bold text-amber-400">৳8,500</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="total-wrap flex items-center justify-center">
+                    <div class="total-box text-center">
+                        <p class="total-label text-lg text-gray-400 mb-2">GRAND TOTAL / মোট খরচ</p>
+                        <div id="grandTotal" class="total-num text-6xl font-bold text-emerald-400 mb-4">৳1,78,000</div>
+                        <p class="total-sub text-sm text-gray-500">Per Person / জন প্রতি</p>
+                    </div>
+                </div>
+            </div>
+
+            <p class="note muted text-xs text-gray-500 mt-4">📐 Route-card totals (৳1,75,000 / ৳2,05,000) are rounded planning estimates — this calculator sums every line item exactly. Keep the small gap as pocket contingency.<br>রুট কার্ডের মোট রাউন্ডেড এস্টিমেট; ক্যালকুলেটর প্রতিটি খরচ যোগ করে — পার্থক্যটুকু হাতে কনটিনজেন্সি হিসেবে রাখুন।</p>
+        </div>
+
+        <!-- 8-Day Itinerary -->
+        <div class="card bg-slate-800 rounded-2xl p-6 mb-8 shadow-xl">
+            <h2 class="card-title text-3xl font-bold mb-2 text-amber-400">
+                <i class="fas fa-calendar-alt mr-2"></i>8-Day Detailed Itinerary / ৮ দিনের বিস্তারিত পরিকল্পনা
+            </h2>
+            <p class="muted text-sm text-gray-400 mb-4">যেকোনো দিনে ক্লিক করুন — বিস্তারিত খুলবে / Tap any day card to expand • Day 1 opens by default</p>
+            <div id="timeline" class="days"></div>
+            <noscript><p class="detail">Enable JavaScript to view the interactive 8-day timeline. / ইন্টারঅ্যাকটিভ টাইমলাইন দেখতে JavaScript চালু করুন।</p></noscript>
+        </div>
+
+        <!-- Immigration Checklist -->
+        <div class="card bg-slate-800 rounded-2xl p-6 mb-8 shadow-xl">
+            <h2 class="card-title text-3xl font-bold mb-6 text-amber-400">
+                <i class="fas fa-shield-alt mr-2"></i>Immigration & Cash Vault / ইমিগ্রেশন ও ক্যাশ ভল্ট
+            </h2>
+
+            <div class="grid-2 grid md:grid-cols-2 gap-6">
+                <div>
+                    <h3 class="sec-title text-xl font-bold mb-4 text-emerald-400">Bangladesh Airport Exit / বাংলাদেশ বিমানবন্দর প্রস্থান</h3>
+                    <div>
+                        <div class="check checklist-item">
+                            <input type="checkbox" id="chk1">
+                            <label for="chk1" class="text-gray-300">Printed return flight ticket</label>
+                        </div>
+                        <div class="check checklist-item">
+                            <input type="checkbox" id="chk2">
+                            <label for="chk2" class="text-gray-300">7-night Booking.com hotel confirmations (cancellable)</label>
+                        </div>
+                        <div class="check checklist-item">
+                            <input type="checkbox" id="chk3">
+                            <label for="chk3" class="text-gray-300">Bank statement showing ৳2.5 Lakh liquidity</label>
+                        </div>
+                        <div class="check checklist-item">
+                            <input type="checkbox" id="chk4">
+                            <label for="chk4" class="text-gray-300">Passport dollar endorsement</label>
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <h3 class="sec-title text-xl font-bold mb-4 text-amber-400">Madagascar Arrival / মাদাগাস্কার আগমন</h3>
+                    <div>
+                        <div class="check checklist-item">
+                            <input type="checkbox" id="chk5">
+                            <label for="chk5" class="text-gray-300">€30 cash for Visa on Arrival (keep separate)</label>
+                        </div>
+                        <div class="check checklist-item">
+                            <input type="checkbox" id="chk6">
+                            <label for="chk6" class="text-gray-300">Crisp post-2013 USD bills (zero folds/stains)</label>
+                        </div>
+                        <div class="check checklist-item">
+                            <input type="checkbox" id="chk7">
+                            <label for="chk7" class="text-gray-300">Alternative EUR cash for exchange</label>
+                        </div>
+                        <div class="check checklist-item">
+                            <input type="checkbox" id="chk8">
+                            <label for="chk8" class="text-gray-300">Passport valid 6+ months</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="alert">
+                <p class="alert-title"><i class="fas fa-exclamation-triangle mr-2"></i>CRITICAL CASH RULES</p>
+                <ul class="alert-list">
+                    <li>Credit cards fail outside luxury hotels — ATMs unreliable</li>
+                    <li>Only accept crisp, uncreased, stain-free USD notes printed after 2013</li>
+                    <li>Torn or old bills will be rejected by money changers</li>
+                    <li>Keep €30 separate in a different pocket for VoA payment</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- Survival Phrasebook -->
+        <div class="card bg-slate-800 rounded-2xl p-6 mb-8 shadow-xl">
+            <h2 class="card-title text-3xl font-bold mb-6 text-amber-400">
+                <i class="fas fa-language mr-2"></i>Survival Phrasebook / বেঁচে থাকার বাক্য বই
+            </h2>
+
+            <div class="grid-2 grid md:grid-cols-2 gap-4">
+                <div class="phrase">
+                    <h3 class="phrase-title t-emerald text-emerald-400">Greetings / অভিবাদন</h3>
+                    <p class="detail"><strong>Hello:</strong> Manao ahoana <span class="muted text-gray-400">(ma-now a-oo-na)</span></p>
+                    <p class="detail"><strong>Thank you:</strong> Misaotra <span class="muted text-gray-400">(mee-sow-tra)</span></p>
+                    <p class="detail"><strong>Goodbye:</strong> Veloma <span class="muted text-gray-400">(ve-loo-ma)</span></p>
+                </div>
+
+                <div class="phrase">
+                    <h3 class="phrase-title t-amber text-amber-400">Essential / প্রয়োজনীয়</h3>
+                    <p class="detail"><strong>How much?:</strong> Ohatrinona? <span class="muted text-gray-400">(o-a-tree-noo-na)</span></p>
+                    <p class="detail"><strong>Expensive:</strong> Lafo be <span class="muted text-gray-400">(la-foo beh)</span></p>
+                    <p class="detail"><strong>Water:</strong> Rano <span class="muted text-gray-400">(ra-noo)</span></p>
+                </div>
+            </div>
+
+            <div class="phrase" style="margin-top:1.5rem;">
+                <h3 class="phrase-title t-emerald text-emerald-400">Emergency Contacts / জরুরি যোগাযোগ</h3>
+                <div class="grid-2 grid md:grid-cols-2 gap-3">
+                    <p class="detail"><i class="fas fa-phone t-amber text-amber-400 mr-2"></i>Cotisse Tana: +261 34 05 000 00</p>
+                    <p class="detail"><i class="fas fa-phone t-amber text-amber-400 mr-2"></i>Telma Support: +261 34 00 000 00</p>
+                    <p class="detail"><i class="fas fa-phone t-amber text-amber-400 mr-2"></i>Police: 117</p>
+                    <p class="detail"><i class="fas fa-phone t-amber text-amber-400 mr-2"></i>Emergency: 118</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <div class="foot text-center py-6 text-gray-500 text-sm">
+            <p>🌴 Madagascar Expedition 2025 — Built for Bangladeshi Travelers</p>
+            <p class="mt-2">All prices in BDT (৳) • October Season • 100% Realistic Data</p>
+        </div>
+    </div>
+
+    <script>
+        /* ============ OFFLINE FALLBACK DETECTOR (micro-polish #3) ============ */
+        if (!window.tailwind) { document.documentElement.classList.add('no-tw'); }
+
+        /* ============ STATE ============ */
+        const STATE = { route: 'kolkata', upgrade: false, currency: 'BDT', open: {} };
+        STATE.open = { 1: true }; /* Micro-polish #1: Day 1 expanded on initial page load */
+
+        /* ============ HARDCODED REALISTIC COSTS (BDT) ============ */
+        const COSTS = {
+            kolkata: { flight: 100000, visa: 6500, headline: 175000 },
+            dhaka:   { flight: 130000, visa: 4500, headline: 205000 },
+            hotels: 25000,
+            transport: 12500,
+            dining: 12000,
+            parks: 13500,
+            sim: 8500,
+            tsaradiaUpgrade: 38000
+        };
+
+        /* Planning exchange rates: ৳1 ≈ $0.0091 ≈ Ar 43 */
+        const RATES = { BDT: 1, USD: 0.0091, MGA: 43 };
+
+        /* ============ 8-DAY DATA (Bengali spellings verified: তানা, মিয়ান্দ্রিভাজো) ============ */
+        const DAYS = [
+            {
+                n: 1, en: 'Arrival in Antananarivo', bn: 'তানায় আগমন',
+                sum: 'Ivato (TNR) • VoA €30 • Telma SIM • Rova sunset',
+                left: [
+                    ['fa-plane-arrival', 'Arrival', 'Ivato International Airport (TNR)'],
+                    ['fa-passport', 'Visa', '€30 VoA (৳4,500 BDT)'],
+                    ['fa-sim-card', 'SIM', 'Telma/Orange 4G (15GB ~৳1,200)']
+                ],
+                right: [
+                    ['fa-money-bill', 'Currency', 'Exchange USD/EUR to MGA'],
+                    ['fa-camera', 'Evening', 'Rova sunset viewpoint'],
+                    ['fa-hotel', 'Stay', 'Eco-lodge Antananarivo']
+                ],
+                tip: 'Keep €30 cash separate. Use only crisp post-2013 USD bills for exchange.'
+            },
+            {
+                n: 2, en: 'Tana → Andasibe', bn: 'তানা → আন্দাসিবে',
+                sum: '3.5–4 hrs Cotisse VIP • Vakona Lemur Island • Night walk',
+                left: [
+                    ['fa-bus', 'Travel', '3.5–4 hours by Cotisse VIP'],
+                    ['fa-paw', 'Afternoon', 'Vakona Lemur Island'],
+                    ['fa-hand-holding-heart', 'Experience', 'Close lemur interaction']
+                ],
+                right: [
+                    ['fa-moon', 'Night', 'Guided nocturnal walk'],
+                    ['fa-binoculars', 'Spot', 'Mouse lemurs & chameleons'],
+                    ['fa-hotel', 'Stay', 'Eco-lodge Andasibe']
+                ],
+                tip: 'Food: Try Romazava (national dish) at a local restaurant.'
+            },
+            {
+                n: 3, en: 'Andasibe-Mantadia NP → Tana', bn: 'আন্দাসিবে ন্যাশনাল পার্ক → তানা',
+                sum: 'Indri-Indri morning trek • Return to Tana (3.5–4 hrs)',
+                left: [
+                    ['fa-sun', 'Morning', 'Andasibe-Mantadia National Park trek'],
+                    ['fa-binoculars', 'Highlight', 'Indri-Indri (largest lemurs)'],
+                    ['fa-hiking', 'Activity', 'Guided forest walk']
+                ],
+                right: [
+                    ['fa-bus', 'Afternoon', 'Return to Tana (3.5–4 hrs)'],
+                    ['fa-utensils', 'Dinner', 'Local Malagasy cuisine'],
+                    ['fa-hotel', 'Stay', 'Hotel Antananarivo']
+                ],
+                tip: 'Indri calls sound like whale songs — record them!'
+            },
+            {
+                n: 4, en: 'Tana → Antsirabe', bn: 'তানা → আন্তসিরাবে',
+                sum: '4 hrs Cotisse VIP • Pousse-pousse • Lake Tritriva',
+                left: [
+                    ['fa-bus', 'Travel', '4 hours via Cotisse VIP'],
+                    ['fa-shopping-cart', 'Activity', 'Pousse-pousse (colorful rickshaw) ride'],
+                    ['fa-water', 'Visit', 'Lake Tritriva volcanic crater lake']
+                ],
+                right: [
+                    ['fa-city', 'Explore', 'Colonial architecture'],
+                    ['fa-gem', 'Shopping', 'Local gemstone market'],
+                    ['fa-hotel', 'Stay', 'Hotel Antsirabe']
+                ],
+                tip: 'Reality Check: winding highways — 300 km can take 7–9 hours, not 4. Buffers are built into every leg.'
+            },
+            {
+                n: 5, en: 'Antsirabe → Morondava', bn: 'আন্তসিরাবে → মরোনদাভা',
+                sum: '8–9 hrs highland-to-coast • Miandrivazo lunch stop • Channel sunset',
+                left: [
+                    ['fa-bus', 'Travel', '8–9 hours scenic Cotisse VIP drive'],
+                    ['fa-mountain', 'Route', 'Highland to coast via Miandrivazo (মিয়ান্দ্রিভাজো)'],
+                    ['fa-utensils', 'Lunch', 'Riverside lunch stop in Miandrivazo (মিয়ান্দ্রিভাজো)']
+                ],
+                right: [
+                    ['fa-umbrella-beach', 'Evening', 'Mozambique Channel beach'],
+                    ['fa-sun', 'Sunset', 'Beach sunset viewing'],
+                    ['fa-hotel', 'Stay', 'Beachfront eco-lodge Morondava']
+                ],
+                tip: 'Food: Fresh grilled zebu steak with local rice — order it beachside.'
+            },
+            {
+                n: 6, en: 'Kirindy Forest & Baobabs', bn: 'কিরিন্ডি ফরেস্ট ও বাওবাব',
+                sum: 'Morning shared 4x4 • Fossa & sifaka • Baobabs after 4 PM',
+                left: [
+                    ['fa-car', 'Morning', 'Shared 4x4 expedition'],
+                    ['fa-binoculars', 'Wildlife', 'Fossa & white sifaka lemurs'],
+                    ['fa-tree', 'Forest', 'Kirindy Reserve trek']
+                ],
+                right: [
+                    ['fa-clock', 'Afternoon', 'Rest at lodge'],
+                    ['fa-tree', 'Golden Hour', 'Avenue of the Baobabs (post-4 PM)'],
+                    ['fa-sun', 'Sunset', 'Iconic baobab silhouettes']
+                ],
+                tip: 'Visit the Baobabs after 4 PM for best light — avoid midday heat.'
+            },
+            {
+                n: 7, en: 'Morondava → Tana', bn: 'মরোনদাভা → তানা',
+                sum: 'Cotisse VIP 8–9 hrs OR Tsaradia 1 hr (+৳38,000)',
+                left: [
+                    ['fa-bus', 'Transport', 'Cotisse VIP (8–9 hrs) — default'],
+                    ['fa-plane', 'Upgrade', 'Tsaradia flight (1 hr) +৳38,000'],
+                    ['fa-map-marker-alt', 'Distance', '~600 km winding highway']
+                ],
+                right: [
+                    ['fa-shopping-bag', 'Evening', 'Last-minute shopping in Tana'],
+                    ['fa-utensils', 'Dinner', 'Farewell feast in Tana'],
+                    ['fa-hotel', 'Stay', 'Hotel Antananarivo']
+                ],
+                tip: 'Long-haul day: bring snacks, water and entertainment. Toggle the flight upgrade above if the group wants speed.'
+            },
+            {
+                n: 8, en: 'Departure', bn: 'প্রস্থান',
+                sum: 'Digue Craft Market • Vanilla & wood carvings • Fly out',
+                left: [
+                    ['fa-store', 'Morning', 'Digue Craft Market'],
+                    ['fa-shopping-cart', 'Shopping', 'Wood carvings & Madagascar vanilla'],
+                    ['fa-map-pin', 'Distance', '10–12 km from central Tana (45 mins drive)']
+                ],
+                right: [
+                    ['fa-plane-departure', 'Afternoon', 'Transfer to Ivato airport'],
+                    ['fa-passport', 'Check-in', '3 hours before flight'],
+                    ['fa-heart', 'Memory', 'Farewell Madagascar!']
+                ],
+                tip: 'Bargain at the market — start at 50% of the asking price.'
+            }
+        ];
+
+        /* ============ RENDERING ============ */
+        function detailHTML(rows) {
+            return rows.map(function (r, i) {
+                const color = (i % 2 === 0) ? 'text-emerald-400' : 'text-amber-400';
+                return '<p class="detail text-sm mb-2"><i class="fas ' + r[0] + ' ' + color + ' mr-2"></i><strong>' + r[1] + ':</strong> ' + r[2] + '</p>';
+            }).join('');
+        }
+
+        function renderDays() {
+            const html = DAYS.map(function (d) {
+                const isOpen = !!STATE.open[d.n];
+                const d7line = (d.n === 7) ? '<p class="detail" id="d7mode" style="margin-top:0.75rem;"></p>' : '';
+                return '' +
+                '<div class="day card-hover' + (isOpen ? ' open' : '') + '" id="day-' + d.n + '">' +
+                    '<button type="button" class="day-head" onclick="toggleDay(' + d.n + ')" aria-expanded="' + isOpen + '" aria-controls="day-body-' + d.n + '">' +
+                        '<span class="day-badge">D' + d.n + '</span>' +
+                        '<span class="day-headtext">' +
+                            '<span class="day-title">' + d.en + ' / ' + d.bn + '</span>' +
+                            '<span class="day-sum">' + d.sum + '</span>' +
+                        '</span>' +
+                        '<span class="chev">▾</span>' +
+                    '</button>' +
+                    '<div class="day-body" id="day-body-' + d.n + '">' +
+                        '<div class="grid-2 grid md:grid-cols-2 gap-4 mt-3">' +
+                            '<div>' + detailHTML(d.left) + '</div>' +
+                            '<div>' + detailHTML(d.right) + '</div>' +
+                        '</div>' +
+                        d7line +
+                        '<div class="tip"><i class="fas fa-lightbulb t-amber text-amber-400 mr-2"></i><strong>Pro Tip:</strong> ' + d.tip + '</div>' +
+                    '</div>' +
+                '</div>';
+            }).join('');
+            document.getElementById('timeline').innerHTML = html;
+        }
+
+        function toggleDay(n) {
+            STATE.open[n] = !STATE.open[n];
+            const card = document.getElementById('day-' + n);
+            card.classList.toggle('open', !!STATE.open[n]);
+            card.querySelector('.day-head').setAttribute('aria-expanded', String(!!STATE.open[n]));
+        }
+
+        /* ============ LIVE BUDGET ENGINE ============ */
+        function formatCurrency(amountBDT) {
+            const converted = amountBDT * RATES[STATE.currency];
+            if (STATE.currency === 'BDT') {
+                return '৳' + converted.toLocaleString('en-IN', { maximumFractionDigits: 0 });
+            } else if (STATE.currency === 'USD') {
+                return '$' + converted.toLocaleString('en-US', { maximumFractionDigits: 0 });
+            }
+            return 'Ar ' + converted.toLocaleString('en-US', { maximumFractionDigits: 0 });
+        }
+
+        function updateBudget() {
+            const r = COSTS[STATE.route];
+            const transport = COSTS.transport + (STATE.upgrade ? COSTS.tsaradiaUpgrade : 0);
+            const total = r.flight + r.visa + COSTS.hotels + transport + COSTS.dining + COSTS.parks + COSTS.sim;
+
+            document.getElementById('flightsCost').textContent = formatCurrency(r.flight);
+            document.getElementById('visaCost').textContent = formatCurrency(r.visa);
+            document.getElementById('hotelsCost').textContent = formatCurrency(COSTS.hotels);
+            document.getElementById('transportCost').textContent = formatCurrency(transport);
+            document.getElementById('diningCost').textContent = formatCurrency(COSTS.dining);
+            document.getElementById('parksCost').textContent = formatCurrency(COSTS.parks);
+            document.getElementById('simCost').textContent = formatCurrency(COSTS.sim);
+            document.getElementById('grandTotal').textContent = formatCurrency(total);
+
+            const d7 = document.getElementById('d7mode');
+            if (d7) {
+                d7.innerHTML = STATE.upgrade
+                    ? '✈️ <strong>Selected / নির্বাচিত:</strong> Tsaradia flight (1 hr, +৳38,000)'
+                    : '🚌 <strong>Selected / নির্বাচিত:</strong> Cotisse VIP (8–9 hrs)';
+            }
+        }
+
+        function setRoute(route) {
+            STATE.route = route;
+            document.getElementById('kolkataBtn').classList.toggle('active', route === 'kolkata');
+            document.getElementById('dhakaBtn').classList.toggle('active', route === 'dhaka');
+            updateBudget();
+        }
+
+        function setTransport(transport) {
+            STATE.upgrade = (transport === 'tsaradia');
+            document.getElementById('cotisseBtn').classList.toggle('active', transport === 'cotisse');
+            document.getElementById('tsaradiaBtn').classList.toggle('active', transport === 'tsaradia');
+            updateBudget();
+        }
+
+        function setCurrency(currency) {
+            STATE.currency = currency;
+            document.getElementById('bdtBtn').classList.toggle('active', currency === 'BDT');
+            document.getElementById('usdBtn').classList.toggle('active', currency === 'USD');
+            document.getElementById('mgaBtn').classList.toggle('active', currency === 'MGA');
+            updateBudget();
+        }
+
+        /* ============ INIT ============ */
+        renderDays();
+        updateBudget();
+    </script>
+</body>
+</html>

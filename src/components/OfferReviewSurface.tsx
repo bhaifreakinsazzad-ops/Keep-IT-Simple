@@ -85,7 +85,7 @@ export function OfferReviewSurface({
     return (
       <div
         ref={containerRef}
-        className="rounded-xl border border-[#142328]/16 bg-[#FBF8F1] p-5 shadow-sm"
+        className="spatial-plane paper-sheet-card rounded-2xl border border-[#142328]/16 p-5"
       >
         <div className="proposal-unfold-item flex items-start justify-between gap-3">
           <div>
@@ -157,7 +157,7 @@ export function OfferReviewSurface({
   return (
     <div
       ref={containerRef}
-      className="rounded-xl border border-[#8A460C]/30 bg-[#FBF8F1] p-5 shadow-sm"
+      className="spatial-plane paper-sheet-card rounded-2xl border border-[#8A460C]/35 p-5"
     >
       <div className="proposal-unfold-item flex items-start justify-between gap-3 border-b border-[#142328]/10 pb-3">
         <div>

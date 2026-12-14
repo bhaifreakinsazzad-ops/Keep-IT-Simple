@@ -44,7 +44,7 @@ import {
   type SessionData,
 } from './lib/api.ts';
 import { formatMoney, formatTimeDhaka, t, toBnDigits } from './lib/i18n.ts';
-import { hoverDeskItem, hoverThreadCard, runFocusUnfold, runRoomEntrance } from './lib/motion.ts';
+import { bindRoomParallax, hoverDeskItem, hoverThreadCard, runFocusUnfold, runRoomEntrance } from './lib/motion.ts';
 import { AgencyPortfolioView } from './components/AgencyPortfolioView.tsx';
 import { CleanOfficeOnboarding } from './components/CleanOfficeOnboarding.tsx';
 import { CommandPaletteModal } from './components/CommandPaletteModal.tsx';
@@ -54,6 +54,7 @@ import { OfferReviewSurface } from './components/OfferReviewSurface.tsx';
 import { ProposalDeskEditor } from './components/ProposalDeskEditor.tsx';
 import { PublicFormView } from './components/PublicFormView.tsx';
 import { PublicOfferView } from './components/PublicOfferView.tsx';
+import { SpatialSightlines } from './components/SpatialSightlines.tsx';
 import { StandardListView, type ListTab } from './components/StandardListView.tsx';
 import { WallTimeline } from './components/WallTimeline.tsx';
 
@@ -125,6 +126,7 @@ function WorkspaceShell({
 
   // Interactive spatial focus state
   const [focusedThreadId, setFocusedThreadId] = useState<string | null>(null);
+  const [hoveredThread, setHoveredThread] = useState<{ id: string; assignedUserId: string | null } | null>(null);
   const [activePlan, setActivePlan] = useState<ProposalPlan | null>(null);
   const [instructionInput, setInstructionInput] = useState('');
   const [planningBusy, setPlanningBusy] = useState(false);
@@ -216,6 +218,12 @@ function WorkspaceShell({
       runFocusUnfold(roomStageRef.current, focusedThreadId, focusedAssignedUserId, reducedMotion);
     }
   }, [focusedThreadId, focusedAssignedUserId, zoomLevel, viewMode, reducedMotion]);
+
+  // Subtle bounded room parallax (desktop pointer only, disabled in Reduced Motion)
+  useEffect(() => {
+    if (zoomLevel !== 'desk' || viewMode !== 'spatial') return;
+    return bindRoomParallax(roomStageRef.current, reducedMotion);
+  }, [zoomLevel, viewMode, reducedMotion]);
 
   // Keyboard shortcuts: Cmd/Ctrl+K for search, Escape to close foremost layer and return to draft
   useEffect(() => {
@@ -567,6 +575,14 @@ function WorkspaceShell({
         <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 md:px-6">
           {/* Zone 1: Brand + Agency & Active Office */}
           <div className="flex min-w-0 items-center gap-3">
+            {desk?.office && (
+              <span
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white shadow-xs"
+                style={{ backgroundColor: desk.office.brandColor || '#006456' }}
+              >
+                {desk.office.monogram}
+              </span>
+            )}
             <span className="font-display text-lg font-bold tracking-tight text-[#142328] whitespace-nowrap shrink-0">
               {t(lang, 'brandName')}
             </span>
@@ -894,7 +910,17 @@ function WorkspaceShell({
             }}
           />
         ) : desk ? (
-          <div className="space-y-4">
+          <div className="spatial-plane relative space-y-4">
+            {/* Unmasked anime.js SVG sightlines linking hovered/focused threads to wall slots and team owners */}
+            <SpatialSightlines
+              stageEl={roomStageRef.current}
+              activeThreadId={hoveredThread?.id ?? focusedThreadId}
+              activeAssignedUserId={
+                hoveredThread ? hoveredThread.assignedUserId : focusedAssignedUserId
+              }
+              reducedMotion={reducedMotion}
+            />
+
             {/* Horizontal Wall Timeline behind the desk */}
             <WallTimeline
               lang={lang}
@@ -909,17 +935,17 @@ function WorkspaceShell({
             />
 
             {/* Unmasked Three-Column Spatial Composition (21% Left / 50-65% Center / 26% Right) */}
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-stretch">
+            <div className="spatial-plane grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-stretch">
               {/* LEFT (~21% -> 3 cols): Incoming Correspondence */}
               <aside
                 aria-label={t(lang, 'incomingRail')}
-                className="desk-spatial-plane spatial-plane flex flex-col overflow-visible rounded-xl border border-[#142328]/14 bg-[#FBF8F1]/88 p-4 lg:col-span-3"
+                className="desk-spatial-plane spatial-plane desk-glass-plane flex flex-col overflow-visible rounded-2xl border border-[#142328]/16 p-4 lg:col-span-3"
               >
                 <div className="flex items-center justify-between border-b border-[#142328]/10 pb-2.5">
                   <h2 className="text-xs font-semibold uppercase tracking-wide text-[#46575D]">
                     {t(lang, 'incomingRail')}
                   </h2>
-                  <span className="font-mono-tabular text-xs text-[#46575D]">
+                  <span className="font-mono-tabular text-xs font-semibold text-[#46575D]">
                     {desk.threads.length}
                   </span>
                 </div>
@@ -931,7 +957,7 @@ function WorkspaceShell({
                       : 'No incoming customer threads in this clean office yet.'}
                   </p>
                 ) : (
-                  <div className="mt-3 space-y-2.5">
+                  <div className="spatial-plane mt-3 space-y-3">
                     {desk.threads.map((th) => {
                       const isFocused = focusedThreadId === th.id;
                       return (
@@ -952,7 +978,8 @@ function WorkspaceShell({
                               }
                             }
                           }}
-                          onMouseEnter={(e) =>
+                          onMouseEnter={(e) => {
+                            setHoveredThread({ id: th.id, assignedUserId: th.assignedUserId });
                             hoverThreadCard(
                               roomStageRef.current,
                               e.currentTarget,
@@ -960,30 +987,10 @@ function WorkspaceShell({
                               th.assignedUserId,
                               true,
                               reducedMotion
-                            )
-                          }
-                          onMouseLeave={(e) =>
-                            hoverThreadCard(
-                              roomStageRef.current,
-                              e.currentTarget,
-                              th.id,
-                              th.assignedUserId,
-                              false,
-                              reducedMotion
-                            )
-                          }
-                          onFocus={(e) =>
-                            hoverThreadCard(
-                              roomStageRef.current,
-                              e.currentTarget,
-                              th.id,
-                              th.assignedUserId,
-                              true,
-                              reducedMotion
-                            )
-                          }
-                          onBlur={(e) => {
-                            if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                            );
+                          }}
+                          onMouseLeave={(e) => {
+                            setHoveredThread((prev) => (prev?.id === th.id ? null : prev));
                             hoverThreadCard(
                               roomStageRef.current,
                               e.currentTarget,
@@ -993,16 +1000,49 @@ function WorkspaceShell({
                               reducedMotion
                             );
                           }}
-                          className={`thread-rail-card spatial-plane cursor-pointer rounded-xl border p-3.5 transition-colors ${
+                          onFocus={(e) => {
+                            setHoveredThread({ id: th.id, assignedUserId: th.assignedUserId });
+                            hoverThreadCard(
+                              roomStageRef.current,
+                              e.currentTarget,
+                              th.id,
+                              th.assignedUserId,
+                              true,
+                              reducedMotion
+                            );
+                          }}
+                          onBlur={(e) => {
+                            if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                            setHoveredThread((prev) => (prev?.id === th.id ? null : prev));
+                            hoverThreadCard(
+                              roomStageRef.current,
+                              e.currentTarget,
+                              th.id,
+                              th.assignedUserId,
+                              false,
+                              reducedMotion
+                            );
+                          }}
+                          className={`thread-rail-card thread-card-surface spatial-plane relative cursor-pointer rounded-xl border p-3.5 ${
                             isFocused
-                              ? 'border-[#006456] bg-[#C9E9ED]/50 shadow-sm'
+                              ? 'border-[#006456] bg-[#C9E9ED]/65 ring-1 ring-[#006456]/25'
                               : th.needsReply
-                                ? 'border-[#8A460C]/35 bg-[#F5F1E8]'
-                                : 'border-[#142328]/12 bg-[#F5F1E8]/75'
+                                ? 'border-[#8A460C]/40 bg-[#FBF8F1]'
+                                : 'border-[#142328]/14 bg-[#F5F1E8]/90'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-display text-sm font-semibold text-[#142328]">
+                            <span className="flex items-center gap-2 font-display text-sm font-semibold text-[#142328]">
+                              <span
+                                className={`h-2 w-2 rounded-full ${
+                                  th.status === 'booked'
+                                    ? 'bg-[#006456]'
+                                    : th.status === 'pending_offer' || th.needsReply
+                                      ? 'bg-[#8A460C]'
+                                      : 'bg-[#46575D]/50'
+                                }`}
+                                aria-hidden="true"
+                              />
                               {th.contact.name}
                             </span>
                             <span
@@ -1035,7 +1075,7 @@ function WorkspaceShell({
                             <button
                               type="button"
                               onClick={() => (isFocused ? handleReturnToDraft() : handleSelectThread(th))}
-                              className="min-h-[36px] rounded-lg border border-[#142328]/18 bg-white px-2.5 py-1 text-xs font-semibold text-[#006456] hover:bg-[#E2F1EE] whitespace-nowrap shrink-0"
+                              className="min-h-[36px] rounded-lg border border-[#142328]/18 bg-white px-2.5 py-1 text-xs font-semibold text-[#006456] shadow-2xs hover:bg-[#E2F1EE] whitespace-nowrap shrink-0"
                             >
                               {isFocused ? t(lang, 'returnToDraft') : t(lang, 'bringToDesk')}
                             </button>
@@ -1057,9 +1097,7 @@ function WorkspaceShell({
                   const match = desk.threads.find((th) => th.id === droppedId);
                   if (match) handleSelectThread(match);
                 }}
-                className={`center-work-plane desk-spatial-plane spatial-plane flex flex-col space-y-4 ${
-                  focusedThread || activePlan ? 'lg:col-span-6' : 'lg:col-span-6'
-                }`}
+                className="center-work-plane desk-spatial-plane spatial-plane flex flex-col space-y-4 lg:col-span-6"
               >
                 {/* Collapsed return tab when focused on a customer request or plan */}
                 {(focusedThread || activePlan) && (
@@ -1104,7 +1142,7 @@ function WorkspaceShell({
 
                 {/* Focused Customer Request & Prior Thread */}
                 {focusedThread && !activePlan && (
-                  <div className="focused-thread-plane spatial-plane rounded-xl border border-[#006456]/30 bg-[#FBF8F1] p-5 shadow-xs">
+                  <div className="focused-thread-plane spatial-plane paper-sheet-card rounded-2xl border border-[#006456]/35 p-5">
                     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#142328]/10 pb-3">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -1216,7 +1254,7 @@ function WorkspaceShell({
               {/* RIGHT (~26% -> 3 cols): Team Availability, Tasks & Evidence Activity */}
               <aside
                 aria-label={t(lang, 'teamRail')}
-                className="desk-spatial-plane spatial-plane flex flex-col space-y-4 overflow-visible rounded-xl border border-[#142328]/14 bg-[#FBF8F1]/88 p-4 lg:col-span-3"
+                className="desk-spatial-plane spatial-plane desk-glass-plane flex flex-col space-y-4 overflow-visible rounded-2xl border border-[#142328]/16 p-4 lg:col-span-3"
               >
                 <div>
                   <div className="flex items-center justify-between border-b border-[#142328]/10 pb-2.5">
@@ -1332,7 +1370,7 @@ function WorkspaceShell({
 
       {/* Front-Edge Command Bar ("What needs doing?" / "কী করতে চান?") + Spatial/List View Toggle */}
       {desk && !accessDeniedMsg && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#142328]/14 bg-[#F5F1E8]/95 px-4 py-2.5 backdrop-blur-xs">
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#142328]/18 bg-[#FBF8F1]/94 px-4 py-2.5 shadow-[0_-12px_36px_-16px_rgba(20,35,40,0.18)] backdrop-blur-sm">
           <div className="mx-auto max-w-[1440px] space-y-2">
             {/* Quick bilingual sample prompts */}
             <div className="hidden flex-wrap items-center gap-2 md:flex">

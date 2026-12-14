@@ -1,18 +1,16 @@
-import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
-  ArrowLeft,
+  ArrowLeft, ArrowUp, ChevronRight, SlidersHorizontal, Users, Sun, PanelLeft, Maximize2, Minimize2,
   Box,
   Building2,
   Calendar,
   CheckCircle2,
   Clock,
   Cloud,
-  Columns,
   Inbox,
   Layers,
   List,
-  MessageSquare,
   RotateCcw,
   Search,
   Sparkles,
@@ -72,7 +70,6 @@ import { AgencyPortfolioView } from './components/AgencyPortfolioView.tsx';
 import { CleanOfficeOnboarding } from './components/CleanOfficeOnboarding.tsx';
 import { CommandPaletteModal } from './components/CommandPaletteModal.tsx';
 import { DemoSimulatorDrawer } from './components/DemoSimulatorDrawer.tsx';
-import { GeminiCapabilitiesHub } from './components/GeminiCapabilitiesHub.tsx';
 import { MorningRoomBackdrop } from './components/MorningRoomBackdrop.tsx';
 import { OfferReviewSurface } from './components/OfferReviewSurface.tsx';
 import { ProposalDeskEditor } from './components/ProposalDeskEditor.tsx';
@@ -80,8 +77,12 @@ import { PublicFormView } from './components/PublicFormView.tsx';
 import { PublicOfferView } from './components/PublicOfferView.tsx';
 import { SpatialSightlines } from './components/SpatialSightlines.tsx';
 import { StandardListView, type ListTab } from './components/StandardListView.tsx';
-import { ThreeStudioView } from './components/ThreeStudioView.tsx';
 import { WallTimeline } from './components/WallTimeline.tsx';
+
+const ThreeStudioView = lazy(() => import('./components/ThreeStudioView.tsx')
+  .then(module => ({ default: module.ThreeStudioView })));
+const GeminiCapabilitiesHub = lazy(() => import('./components/GeminiCapabilitiesHub.tsx')
+  .then(module => ({ default: module.GeminiCapabilitiesHub })));
 
 class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state: { error: Error | null } = { error: null };
@@ -187,6 +188,7 @@ function WorkspaceShell({
   // Interactive spatial focus state
   const [focusedThreadId, setFocusedThreadId] = useState<string | null>(null);
   const [hoveredThread, setHoveredThread] = useState<{ id: string; assignedUserId: string | null } | null>(null);
+  const [manualStart, setManualStart] = useState<string | null>(null);
   const [activePlan, setActivePlan] = useState<ProposalPlan | null>(null);
   const [instructionInput, setInstructionInput] = useState('');
   const [planningBusy, setPlanningBusy] = useState(false);
@@ -201,7 +203,39 @@ function WorkspaceShell({
   const [cmdOpen, setCmdOpen] = useState(false);
   const [mobileSlotsOpen, setMobileSlotsOpen] = useState(false);
   const [mobileTeamOpen, setMobileTeamOpen] = useState(false);
-  const [reducedMotion, setReducedMotion] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(() => localStorage.getItem('kis_quiet_motion') === 'true');
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  useEffect(() => {
+    const mobile = window.matchMedia('(max-width: 1023px)');
+    const leaveFocus = () => { if (mobile.matches) setFocusMode(false); };
+    mobile.addEventListener('change', leaveFocus);
+    return () => mobile.removeEventListener('change', leaveFocus);
+  }, []);
+  const [pane, setPane] = useState<'mail' | 'work' | 'people'>('work');
+  const [showPrompts, setShowPrompts] = useState(false);
+  const [draftStatus, setDraftStatus] = useState<'ready' | 'saving' | 'saved' | 'error'>('ready');
+  const latestWrite = useRef(0);
+  const toolsButton = useRef<HTMLButtonElement>(null);
+  const surface = useRef<HTMLElement>(null);
+  const focusWork = () => {
+    setPane('work');
+    requestAnimationFrame(() => {
+      surface.current?.focus({preventScroll:true});
+      if (window.innerWidth < 1024) surface.current?.scrollIntoView({block:'start'});
+    });
+  };
+  useEffect(() => {
+    setPane('work');
+    setFocusMode(false);
+    setToolsOpen(false);
+    setShowPrompts(false);
+    latestWrite.current++;
+    setDraftStatus('ready');
+  }, [actorId, officeSlug]);
+  useEffect(() => {
+    localStorage.setItem('kis_quiet_motion', String(reducedMotion));
+  }, [reducedMotion]);
   const [soundEnabled, setSoundEnabledState] = useState<boolean>(() => isSoundEnabled());
   const [disconnectedMode, setDisconnectedMode] = useState(false);
   const [uncertainOutbox, setUncertainOutbox] = useState<{
@@ -305,11 +339,19 @@ function WorkspaceShell({
           setSimOpen(false);
         } else if (mobileSlotsOpen) {
           setMobileSlotsOpen(false);
+        } else if (mobileTeamOpen) {
+          setMobileTeamOpen(false);
+        } else if (toolsOpen) {
+          setToolsOpen(false);
+          toolsButton.current?.focus();
+        } else if (showPrompts) {
+          setShowPrompts(false);
+        } else if (focusMode) {
+          setFocusMode(false);
         } else if (activePlan) {
           setActivePlan(null);
         } else if (focusedThreadId) {
-          setFocusedThreadId(null);
-          setRestoreSignal((n) => n + 1);
+          handleReturnToDraft();
         } else if (zoomLevel !== 'desk') {
           setZoomLevel('desk');
           navigateUrl(`/office/${officeSlug}/desk`);
@@ -318,12 +360,12 @@ function WorkspaceShell({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [cmdOpen, simOpen, mobileSlotsOpen, activePlan, focusedThreadId, zoomLevel, officeSlug, navigateUrl]);
+  }, [cmdOpen, simOpen, mobileSlotsOpen, activePlan, focusedThreadId, zoomLevel, officeSlug, navigateUrl, toolsOpen, mobileTeamOpen, showPrompts, focusMode, desk, actorId]);
 
   // Debounced draft & selection persistence
   const handleDraftChange = useCallback(
     (next: { content: string; selectionStart: number; selectionEnd: number; scrollTop: number }) => {
-      if (!desk) return;
+      if (!desk || desk.membership.role === 'viewer') return;
       setDesk((prev) =>
         prev
           ? {
@@ -339,19 +381,16 @@ function WorkspaceShell({
           : prev
       );
 
-      if (draftSaveTimerRef.current) {
-        window.clearTimeout(draftSaveTimerRef.current);
-      }
-      draftSaveTimerRef.current = window.setTimeout(() => {
-        saveDeskStateApi(desk.office.slug, actorId, {
-          content: next.content,
-          selectionStart: next.selectionStart,
-          selectionEnd: next.selectionEnd,
-          scrollTop: next.scrollTop,
-          selectedThreadId: focusedThreadId,
-        }).catch(() => {
-          // Viewer read-only or offline
-        });
+      const revision = ++latestWrite.current;
+      setDraftStatus('saving');
+      if (draftSaveTimerRef.current) window.clearTimeout(draftSaveTimerRef.current);
+      draftSaveTimerRef.current = window.setTimeout(async () => {
+        try {
+          await saveDeskStateApi(desk.office.slug, actorId, next);
+          if (latestWrite.current === revision) setDraftStatus('saved');
+        } catch {
+          if (latestWrite.current === revision) setDraftStatus('error');
+        }
       }, 280);
     },
     [desk, actorId, focusedThreadId]
@@ -360,6 +399,7 @@ function WorkspaceShell({
   const handleSelectThread = useCallback(
     (th: ThreadSummary) => {
       playThreadSelectSound();
+      focusWork();
       setFocusedThreadId(th.id);
       setActivePlan(null);
       setOfferError(null);
@@ -372,6 +412,7 @@ function WorkspaceShell({
 
   const handleReturnToDraft = useCallback(() => {
     playThreadReturnSound();
+    focusWork();
     setFocusedThreadId(null);
     setActivePlan(null);
     setOfferError(null);
@@ -381,7 +422,7 @@ function WorkspaceShell({
     }
   }, [desk, actorId]);
 
-  const handleRunInstruction = async (rawText?: string) => {
+  const handleRunInstruction = async (rawText?: string, targetId = focusedThreadId, requestedStart?: string) => {
     if (!desk) return;
     const text = (rawText ?? instructionInput).trim();
     if (!text) return;
@@ -390,10 +431,12 @@ function WorkspaceShell({
     try {
       const plan = await generateProposalApi(desk.office.slug, actorId, {
         instruction: text,
-        threadId: focusedThreadId,
+        threadId: targetId,
         locale: /[\u0980-\u09FF]/.test(text) ? 'bn' : lang,
       });
+      setManualStart(requestedStart ?? null);
       setActivePlan(plan);
+      focusWork();
       if (plan.threadId && plan.intent === 'propose_meeting_with_handoff') {
         setFocusedThreadId(plan.threadId);
       }
@@ -407,16 +450,22 @@ function WorkspaceShell({
   };
 
   const handleManualProposeSlot = async (slot: AvailabilitySlot, thread?: ThreadSummary) => {
-    if (!desk) return;
+    if (!desk || planningBusy || sendingOffer) return;
+    if (activePlan?.intent === 'propose_meeting_with_handoff' && (!thread || thread.id === activePlan.threadId)) {
+      setManualStart(slot.startsAt);
+      setOfferError(null);
+      focusWork();
+      return;
+    }
     const targetThread = thread || desk.threads.find((th) => th.id === focusedThreadId) || desk.threads[0];
-    if (!targetThread) return;
-    const hhmm = slot.startsAt.slice(11, 16);
-    const cmd =
-      lang === 'bn'
-        ? `${hhmm === '16:30' ? 'সাড়ে চারটা' : 'পাঁচটা'} প্রস্তাব করো। মীরা রাজি হলে তানিয়াকে দিও।`
-        : `Offer ${hhmm === '16:30' ? '4:30' : '5:00'} and hand it to Tania if Mira accepts.`;
+    if (!targetThread) {
+      setToastMsg(lang === 'bn' ? 'আগে একটি বার্তা খুলুন।' : 'Open a conversation to propose a time.');
+      return;
+    }
+    const time = formatTimeDhaka(slot.startsAt, lang);
+    const cmd = lang === 'bn' ? `${time} প্রস্তাব করো।` : `Propose ${time}.`;
     setFocusedThreadId(targetThread.id);
-    await handleRunInstruction(cmd);
+    await handleRunInstruction(cmd, targetThread.id, slot.startsAt);
   };
 
   const handleSendOffer = async (payload: {
@@ -642,28 +691,25 @@ function WorkspaceShell({
     session?.memberships.some((m) => m.role === 'agency_admin' || m.role === 'manager')
   );
   const pendingOffersCount = desk?.offers.filter((o) => o.status === 'pending').length ?? 0;
+  const spatial = zoomLevel === 'desk' && viewMode === 'spatial';
+  const bn = lang === 'bn';
+  const replyCount = desk?.threads.filter(item => item.needsReply).length ?? 0;
+  const hour = Number(desk?.demoClockIso.slice(11, 13) || 9);
+  const greeting = hour < 12 ? (bn ? 'শুভ সকাল' : 'Good morning') :
+    hour < 17 ? (bn ? 'শুভ অপরাহ্ণ' : 'Good afternoon') : (bn ? 'শুভ সন্ধ্যা' : 'Good evening');
 
   return (
-    <div className="relative min-h-screen bg-[#F5F1E8] text-[#142328]">
-      {/* Architectural Morning Room SVG Backdrop (no masks) */}
+    <div lang={lang} className="kis-office relative min-h-screen bg-[#F5F1E8] text-[#142328]" data-motion={reducedMotion ? 'quiet' : 'full'} data-room={spatial}>
       <MorningRoomBackdrop brandColor={desk?.office.brandColor || '#006456'} />
+      {spatial && <div className="kis-room" aria-hidden="true" />}
 
       {/* Top 64px Identity & Workspace Navigation Bar */}
-      <header className="relative z-20 border-b border-[#142328]/14 bg-[#F5F1E8]/92 backdrop-blur-xs">
+      <header className="kis-top relative z-20">
         <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 md:px-6">
           {/* Zone 1: Brand + Agency & Active Office */}
-          <div className="flex min-w-0 items-center gap-3">
-            {desk?.office && (
-              <span
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white shadow-xs"
-                style={{ backgroundColor: desk.office.brandColor || '#006456' }}
-              >
-                {desk.office.monogram}
-              </span>
-            )}
-            <span className="font-display text-lg font-bold tracking-tight text-[#142328] whitespace-nowrap shrink-0">
-              {t(lang, 'brandName')}
-            </span>
+          <div className="kis-identity flex min-w-0 items-center gap-3">
+            <span className="kis-logo" role="img" aria-label="Keep IT Simple"><Layers size={21} aria-hidden="true" /></span>
+            <span className="kis-wordmark font-display">{t(lang, 'brandName')}</span>
             <span className="hidden text-[#142328]/30 sm:inline" aria-hidden="true">/</span>
 
             {session?.agency && (
@@ -767,12 +813,17 @@ function WorkspaceShell({
               className="inline-flex items-center gap-1.5 text-[#46575D] hover:text-[#142328] whitespace-nowrap shrink-0"
             >
               <Search className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Cmd+K</span>
+              <span>⌘ / Ctrl K</span>
             </button>
           </nav>
 
           {/* Zone 3: Primary actions — Cloud Sync badge + Language toggle */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="kis-tools flex items-center gap-2 shrink-0">
+            <button type="button" className="kis-menu" aria-label={bn ? 'মেনু' : 'Navigation'} onClick={() => setMobileTeamOpen(true)}><PanelLeft size={18} /></button>
+            <button type="button" ref={toolsButton} aria-label={bn ? "ডেমো সেটিংস" : "Demo settings"} className="kis-tools-toggle" aria-expanded={toolsOpen} aria-controls="desk-tools" onClick={() => setToolsOpen(v => !v)}>
+              <SlidersHorizontal size={16} /><span>{bn ? 'ডেমো' : 'Demo'}</span>
+              {pendingOffersCount > 0 && <strong>{pendingOffersCount}</strong>}
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -796,12 +847,13 @@ function WorkspaceShell({
             >
               {lang === 'en' ? 'বাংলা' : 'English'}
             </button>
+            <span className="kis-profile" title={session?.actor.name}>{session?.actor.avatarInitials}</span>
           </div>
         </div>
       </header>
 
       {/* Isolated Demo Toolbar (clearly separated from customer records) */}
-      <div className="relative z-20 border-b border-[#142328]/10 bg-[#C9E9ED]/30 px-4 py-2 md:px-6">
+      <div hidden={!toolsOpen} id="desk-tools" className="kis-options relative z-20 px-4 py-2 md:px-6">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-1.5">
@@ -979,54 +1031,58 @@ function WorkspaceShell({
         ) : loading && !desk ? (
           <div className="py-20 text-center text-sm text-[#46575D]">Opening workspace…</div>
         ) : desk && zoomLevel === 'studio3d' ? (
-          <ThreeStudioView
-            lang={lang}
-            desk={desk}
-            onSelectThreadToDesk={(th) => {
-              setZoomLevel('desk');
-              setViewMode('spatial');
-              handleSelectThread(th);
-            }}
-            onReturnToDesk={() => {
-              setZoomLevel('desk');
-              navigateUrl(`/office/${desk.office.slug}/desk`);
-            }}
-          />
+          <Suspense fallback={<p className="py-20 text-center" role="status">{bn ? 'খুলছে…' : 'Opening…'}</p>}>
+            <ThreeStudioView
+              lang={lang}
+              desk={desk}
+              onSelectThreadToDesk={(th) => {
+                setZoomLevel('desk');
+                setViewMode('spatial');
+                handleSelectThread(th);
+              }}
+              onReturnToDesk={() => {
+                setZoomLevel('desk');
+                navigateUrl(`/office/${desk.office.slug}/desk`);
+              }}
+            />
+          </Suspense>
         ) : desk && zoomLevel === 'ailab' ? (
-          <GeminiCapabilitiesHub
-            lang={lang}
-            desk={desk}
-            actorId={actorId}
-            cloudUser={cloudUser}
-            initialTab={aiLabInitialTab}
-            onSelectThreadToDesk={(th) => {
-              setZoomLevel('desk');
-              setViewMode('spatial');
-              handleSelectThread(th);
-            }}
-            onRestoreCloudDraft={(docTitle, content) => {
-              setDesk((prev) =>
-                prev
-                  ? {
-                      ...prev,
-                      deskState: {
-                        ...prev.deskState,
-                        docTitle,
-                        content,
-                      },
-                    }
-                  : prev
-              );
-              saveDeskStateApi(desk.office.slug, actorId, { docTitle, content }).catch(() => {});
-              setZoomLevel('desk');
-              setViewMode('spatial');
-              setToastMsg(`Loaded "${docTitle}" from Cloud Firestore onto desk.`);
-            }}
-            onReturnToDesk={() => {
-              setZoomLevel('desk');
-              navigateUrl(`/office/${desk.office.slug}/desk`);
-            }}
-          />
+          <Suspense fallback={<p className="py-20 text-center" role="status">{bn ? 'খুলছে…' : 'Opening…'}</p>}>
+            <GeminiCapabilitiesHub
+              lang={lang}
+              desk={desk}
+              actorId={actorId}
+              cloudUser={cloudUser}
+              initialTab={aiLabInitialTab}
+              onSelectThreadToDesk={(th) => {
+                setZoomLevel('desk');
+                setViewMode('spatial');
+                handleSelectThread(th);
+              }}
+              onRestoreCloudDraft={(docTitle, content) => {
+                setDesk((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        deskState: {
+                          ...prev.deskState,
+                          docTitle,
+                          content,
+                        },
+                      }
+                    : prev
+                );
+                saveDeskStateApi(desk.office.slug, actorId, { docTitle, content }).catch(() => {});
+                setZoomLevel('desk');
+                setViewMode('spatial');
+                setToastMsg(`Loaded "${docTitle}" from Cloud Firestore onto desk.`);
+              }}
+              onReturnToDesk={() => {
+                setZoomLevel('desk');
+                navigateUrl(`/office/${desk.office.slug}/desk`);
+              }}
+            />
+          </Suspense>
         ) : desk && (zoomLevel === 'team' || zoomLevel === 'agency') ? (
           <AgencyPortfolioView
             mode={zoomLevel}
@@ -1069,6 +1125,7 @@ function WorkspaceShell({
             desk={desk}
             activeTab={listTab}
             canWrite={canWrite}
+            saveStatus={draftStatus}
             restoreSignal={restoreSignal}
             onChangeTab={(tab) => {
               setListTab(tab);
@@ -1099,7 +1156,22 @@ function WorkspaceShell({
             }}
           />
         ) : desk ? (
-          <div className="spatial-plane relative space-y-4">
+          <div className="kis-scene spatial-plane" data-pane={pane} data-focus={focusMode}>
+            <div className="kis-welcome">
+              <div>
+                <h1>{greeting}, {session?.actor.name.split(' ')[0]}</h1>
+                <p><Sun size={16} aria-hidden="true" />{bn ? 'বুধ, ৯ জানুয়ারি' : 'Wed, Jan 9'} <span>·</span> {formatTimeDhaka(desk.demoClockIso,lang)} {bn ? 'ঢাকা' : 'Dhaka'} <span>·</span> {bn ? 'ডেমো' : 'Demo'}</p>
+              </div>
+              <div className="kis-scene-actions">
+                <button type="button" onClick={() => setSimOpen(true)}>
+                  <Inbox size={17} />{bn ? 'ডেমো ইনবক্স' : 'Demo inbox'}{pendingOffersCount > 0 && <b>{pendingOffersCount}</b>}
+                </button>
+                <button type="button" className="kis-focus" aria-pressed={focusMode} onClick={() => { setFocusMode(v=>!v); setPane('work'); }}>
+                  {focusMode ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}
+                  {focusMode ? (bn ? 'অফিসে ফিরুন' : 'Full desk') : (bn ? 'ফোকাস' : 'Focus')}
+                </button>
+              </div>
+            </div>
             {/* Unmasked anime.js SVG sightlines linking hovered/focused threads to wall slots and team owners */}
             <SpatialSightlines
               stageEl={roomStageRef.current}
@@ -1116,27 +1188,27 @@ function WorkspaceShell({
               timezone={desk.office.timezone}
               intervals={desk.intervals}
               thursdaySlots={desk.availabilityThursday}
-              highlightedStartIso={activePlan?.suggestedStartsAt}
+              highlightedStartIso={activePlan ? manualStart ?? activePlan.suggestedStartsAt : null}
               canWrite={canWrite}
               reducedMotion={reducedMotion}
               onSelectOpenSlot={(slot) => handleManualProposeSlot(slot)}
               onOpenMobileSheet={() => setMobileSlotsOpen(true)}
             />
 
-            {/* Unmasked Three-Column Spatial Composition (21% Left / 50-65% Center / 26% Right) */}
-            <div className="spatial-plane grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-stretch">
+            <div className="kis-tabs" role="group" aria-label={bn ? 'ডেস্ক' : 'Workspace panels'}>
+              <button type="button" aria-pressed={pane === 'mail'} onClick={()=>setPane('mail')}><Inbox size={16}/>{bn ? 'বার্তা' : 'Inbox'} ({replyCount})</button>
+              <button type="button" aria-pressed={pane === 'work'} onClick={()=>setPane('work')}><Layers size={16}/>{bn ? 'ডেস্ক' : 'Desk'}</button>
+              <button type="button" aria-pressed={pane === 'people'} onClick={()=>setPane('people')}><Users size={16}/>{bn ? 'টিম' : 'Team'}</button>
+            </div>
+            <div className="kis-panels spatial-plane">
               {/* LEFT (~21% -> 3 cols): Incoming Correspondence */}
               <aside
                 aria-label={t(lang, 'incomingRail')}
-                className="desk-spatial-plane spatial-plane desk-glass-plane flex flex-col overflow-visible rounded-2xl border border-[#142328]/16 p-4 lg:col-span-3"
+                className="desk-spatial-plane spatial-plane desk-glass-plane flex flex-col overflow-visible rounded-2xl border border-[#142328]/16 p-4"
               >
                 <div className="flex items-center justify-between border-b border-[#142328]/10 pb-2.5">
-                  <h2 className="text-xs font-semibold uppercase tracking-wide text-[#46575D]">
-                    {t(lang, 'incomingRail')}
-                  </h2>
-                  <span className="font-mono-tabular text-xs font-semibold text-[#46575D]">
-                    {desk.threads.length}
-                  </span>
+                  <h2 className="kis-rail-title"><Inbox size={18}/>{bn ? 'আগত বার্তা' : 'Inbox'}</h2>
+                  <span className="kis-count">{desk.threads.length}</span>
                 </div>
 
                 {desk.threads.length === 0 ? (
@@ -1150,23 +1222,15 @@ function WorkspaceShell({
                     {desk.threads.map((th) => {
                       const isFocused = focusedThreadId === th.id;
                       return (
-                        <div
+                    <button
+                      type="button"
+                      aria-pressed={isFocused}
+                      onClick={() => isFocused ? handleReturnToDraft() : handleSelectThread(th)}
                           key={th.id}
                           data-thread-id={th.id}
                           data-focused={isFocused ? 'true' : 'false'}
-                          tabIndex={0}
-                          draggable
-                          onDragStart={(e) => e.dataTransfer.setData('text/thread-id', th.id)}
-                          onKeyDown={(e) => {
-                            if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                              e.preventDefault();
-                              if (isFocused) {
-                                handleReturnToDraft();
-                              } else {
-                                handleSelectThread(th);
-                              }
-                            }
-                          }}
+                      draggable
+                      onDragStart={(e) => e.dataTransfer.setData('text/thread-id', th.id)}
                           onMouseEnter={(e) => {
                             setHoveredThread({ id: th.id, assignedUserId: th.assignedUserId });
                             playThreadHoverSound();
@@ -1223,56 +1287,23 @@ function WorkspaceShell({
                                 : 'border-[#142328]/14 bg-[#F5F1E8]/90'
                           }`}
                         >
-                          <div className="thread-card-header spatial-plane flex items-center justify-between gap-2">
-                            <span className="flex items-center gap-2 font-display text-sm font-semibold text-[#142328]">
-                              <span
-                                className={`h-2 w-2 rounded-full ${
-                                  th.status === 'booked'
-                                    ? 'bg-[#006456]'
-                                    : th.status === 'pending_offer' || th.needsReply
-                                      ? 'bg-[#8A460C]'
-                                      : 'bg-[#46575D]/50'
-                                }`}
-                                aria-hidden="true"
-                              />
-                              {th.contact.name}
-                            </span>
-                            <span
-                              className={`text-[11px] font-semibold ${
-                                th.status === 'booked'
-                                  ? 'text-[#006456]'
-                                  : th.status === 'pending_offer' || th.needsReply
-                                    ? 'text-[#8A460C]'
-                                    : 'text-[#46575D]'
-                              }`}
-                            >
-                              {th.status === 'booked'
-                                ? t(lang, 'confirmedStatus')
-                                : th.status === 'pending_offer'
-                                  ? 'Offer Pending'
-                                  : th.status === 'needs_review'
-                                    ? 'Needs Review'
-                                    : 'Needs Reply'}
-                            </span>
-                          </div>
-
-                          <p className="bn-prose mt-1.5 text-sm text-[#142328] line-clamp-3">
-                            “{th.lastMessagePreview}”
-                          </p>
-
-                          <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-[#46575D]">
-                            <span className="font-mono-tabular">
-                              {formatTimeDhaka(th.lastMessageAt, lang)}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => (isFocused ? handleReturnToDraft() : handleSelectThread(th))}
-                              className="thread-card-cta spatial-plane min-h-[36px] rounded-lg border border-[#142328]/18 bg-white px-2.5 py-1 text-xs font-semibold text-[#006456] shadow-2xs hover:bg-[#E2F1EE] whitespace-nowrap shrink-0"
-                            >
-                              {isFocused ? t(lang, 'returnToDraft') : t(lang, 'bringToDesk')}
-                            </button>
-                          </div>
-                        </div>
+                      <span className="thread-card-header kis-sender">
+                        <span className="kis-initial" aria-hidden="true">{th.contact.name.slice(0,1)}</span>
+                        <strong>{th.contact.name}</strong>
+                        <time dateTime={th.lastMessageAt}>{formatTimeDhaka(th.lastMessageAt,lang)}</time>
+                      </span>
+                      <span className="kis-preview">{th.lastMessagePreview}</span>
+                      <span className="kis-message-foot">
+                        <span data-urgent={th.needsReply || th.status === 'needs_review'}>
+                          {th.status === 'booked' ? t(lang,'confirmedStatus') :
+                            th.status === 'pending_offer' ? (bn ? 'অপেক্ষায়' : 'Offer pending') :
+                            th.status === 'needs_review' ? (bn ? 'পর্যালোচনা' : 'Review') :
+                            th.status === 'closed' ? (bn ? 'বন্ধ' : 'Closed') :
+                            th.needsReply ? (bn ? 'উত্তর বাকি' : 'Needs reply') : (bn ? 'চলছে' : 'Open')}
+                        </span>
+                        <span className="thread-card-cta">{isFocused ? (bn ? 'ফিরুন' : 'Return') : (bn ? 'খুলুন' : 'Open')} <ChevronRight size={14}/></span>
+                      </span>
+                    </button>
                       );
                     })}
                   </div>
@@ -1280,7 +1311,7 @@ function WorkspaceShell({
               </aside>
 
               {/* CENTER (~50% -> expands to 6-9 cols): Active Work Surface */}
-              <section
+              <section ref={surface} tabIndex={-1}
                 aria-label={t(lang, 'workSurface')}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
@@ -1289,7 +1320,7 @@ function WorkspaceShell({
                   const match = desk.threads.find((th) => th.id === droppedId);
                   if (match) handleSelectThread(match);
                 }}
-                className="center-work-plane desk-spatial-plane spatial-plane flex flex-col space-y-4 lg:col-span-6"
+                className="center-work-plane desk-spatial-plane spatial-plane flex flex-col space-y-4"
               >
                 {/* Collapsed return tab when focused on a customer request or plan */}
                 {(focusedThread || activePlan) && (
@@ -1307,7 +1338,7 @@ function WorkspaceShell({
                       </span>
                     </button>
                     <span className="font-mono-tabular text-xs text-[#46575D]">
-                      Esc · Selection {desk.deskState.selectionStart}–{desk.deskState.selectionEnd}
+                      Esc
                     </span>
                   </div>
                 )}
@@ -1315,6 +1346,9 @@ function WorkspaceShell({
                 {/* Synthetic Intelligence Plan / Offer Review */}
                 {activePlan && (
                   <OfferReviewSurface
+                    key={activePlan.id}
+                    manualStart={manualStart}
+                    onSelectStart={setManualStart}
                     lang={lang}
                     plan={activePlan}
                     availability={desk.availabilityThursday}
@@ -1398,8 +1432,8 @@ function WorkspaceShell({
                           {lang === 'bn' ? 'বৃহস্পতিবার বিকেল ৪:০০ ব্যস্ত:' : 'Thursday 4:00 PM Unavailable:'}
                         </span>{' '}
                         {lang === 'bn'
-                          ? 'অন্য একটি মিটিং নির্ধারিত আছে (ব্যক্তিগত বিবরণ গোপন)। পাশের ৪:৩০ ও ৫:০০ খালি আছে।'
-                          : 'Another meeting occupies 16:00–16:30 (private details hidden). 4:30 PM and 5:00 PM Asia/Dhaka are open.'}
+                          ? 'অন্য একটি মিটিং আছে। ক্যালেন্ডার থেকে খালি সময় বেছে নিন।'
+                          : 'Another meeting is booked until 4:30 PM. Choose an available time on the calendar.'}
                       </div>
                     )}
 
@@ -1447,6 +1481,8 @@ function WorkspaceShell({
                     lang={lang}
                     deskState={desk.deskState}
                     canWrite={canWrite}
+                    saveStatus={draftStatus}
+                    onRetry={() => handleDraftChange({content:desk.deskState.content, selectionStart:desk.deskState.selectionStart, selectionEnd:desk.deskState.selectionEnd, scrollTop:desk.deskState.scrollTop})}
                     restoreSignal={restoreSignal}
                     onChangeDraft={handleDraftChange}
                   />
@@ -1456,13 +1492,11 @@ function WorkspaceShell({
               {/* RIGHT (~26% -> 3 cols): Team Availability, Tasks & Evidence Activity */}
               <aside
                 aria-label={t(lang, 'teamRail')}
-                className="desk-spatial-plane spatial-plane desk-glass-plane flex flex-col space-y-4 overflow-visible rounded-2xl border border-[#142328]/16 p-4 lg:col-span-3"
+                className="desk-spatial-plane spatial-plane desk-glass-plane flex flex-col space-y-4 overflow-visible rounded-2xl border border-[#142328]/16 p-4"
               >
                 <div>
                   <div className="flex items-center justify-between border-b border-[#142328]/10 pb-2.5">
-                    <h2 className="text-xs font-semibold uppercase tracking-wide text-[#46575D]">
-                      {t(lang, 'teamRail')}
-                    </h2>
+                    <h2 className="kis-rail-title"><Users size={18}/>{bn ? 'আমার টিম' : 'Team'}</h2>
                     <button
                       type="button"
                       onClick={() => setZoomLevel('team')}
@@ -1492,14 +1526,15 @@ function WorkspaceShell({
                               : 'border-[#142328]/10 bg-[#F5F1E8]/80'
                           }`}
                         >
-                          <div>
+                        <span className="kis-initial" aria-hidden="true">{member.name.split(' ').map(w=>w[0]).slice(0,2).join('')}</span>
+                        <div>
                             <p className="font-semibold text-[#142328]">{member.name}</p>
                             <p className="text-[11px] text-[#46575D]">
-                              {member.role} · {member.active ? 'Active' : 'Access Revoked'}
+                            {member.active ? member.role.replace('_',' ') : (bn ? 'অনুমতি নেই' : 'Access revoked')}
                             </p>
                           </div>
                           <span className="font-mono-tabular font-semibold text-[#006456]">
-                            {member.openTasksCount} {lang === 'bn' ? 'কাজ' : 'tasks'}
+                            {member.openTasksCount} {bn ? 'কাজ' : member.openTasksCount === 1 ? 'task' : 'tasks'}
                           </span>
                         </div>
                       );
@@ -1513,7 +1548,7 @@ function WorkspaceShell({
                     {lang === 'bn' ? 'দায়িত্ব ও প্রস্তুতি' : 'Tasks & Handoffs'} ({desk.tasks.filter((tk) => tk.status === 'open').length})
                   </h3>
                   {desk.tasks.length === 0 ? (
-                    <p className="mt-2 text-xs text-[#46575D]">No active tasks yet.</p>
+                    <p className="mt-2 text-sm">{bn ? 'কোনো কাজ বাকি নেই।' : 'No tasks yet.'}</p>
                   ) : (
                     <div className="mt-2.5 space-y-2">
                       {desk.tasks.map((task) => (
@@ -1549,10 +1584,8 @@ function WorkspaceShell({
                 </div>
 
                 {/* Activity Timeline */}
-                <div className="flex-1">
-                  <h3 className="border-b border-[#142328]/10 pb-2 text-xs font-semibold uppercase tracking-wide text-[#46575D]">
-                    {lang === 'bn' ? 'সাম্প্রতিক রেকর্ড' : 'Verified Activity'}
-                  </h3>
+                <details className="kis-history">
+                  <summary>{bn ? 'সাম্প্রতিক রেকর্ড' : 'Recent activity'}</summary>
                   <div className="mt-2 space-y-2">
                     {desk.auditEvents.slice(0, 5).map((ev) => (
                       <div key={ev.id} className="text-[11px] text-[#46575D]">
@@ -1563,7 +1596,7 @@ function WorkspaceShell({
                       </div>
                     ))}
                   </div>
-                </div>
+                </details>
               </aside>
             </div>
           </div>
@@ -1572,10 +1605,9 @@ function WorkspaceShell({
 
       {/* Front-Edge Command Bar ("What needs doing?" / "কী করতে চান?") + Spatial/List View Toggle */}
       {desk && !accessDeniedMsg && zoomLevel !== 'studio3d' && zoomLevel !== 'ailab' && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#142328]/18 bg-[#FBF8F1]/94 px-4 py-2.5 shadow-[0_-12px_36px_-16px_rgba(20,35,40,0.18)] backdrop-blur-sm">
-          <div className="mx-auto max-w-[1440px] space-y-2">
-            {/* Quick bilingual sample prompts */}
-            <div className="hidden flex-wrap items-center gap-2 md:flex">
+        <div className="kis-dock">
+          <div>
+            <div id="kis-prompts" className="kis-prompts" hidden={!showPrompts}>
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#006456]">
                 <Sparkles className="h-3 w-3" aria-hidden="true" />
                 {t(lang, 'localRulesBadge')}:
@@ -1599,7 +1631,8 @@ function WorkspaceShell({
                   type="button"
                   onClick={() => {
                     setInstructionInput(preset.cmd);
-                    handleRunInstruction(preset.cmd);
+                    setShowPrompts(false);
+                    document.getElementById('front-edge-command')?.focus();
                   }}
                   className="rounded-md border border-[#142328]/14 bg-[#FBF8F1] px-2.5 py-1 text-xs text-[#142328] hover:border-[#006456]/50 hover:bg-[#C9E9ED]/40"
                 >
@@ -1611,12 +1644,15 @@ function WorkspaceShell({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                setShowPrompts(false);
                 handleRunInstruction();
               }}
-              className="flex flex-wrap items-center gap-2 sm:flex-nowrap"
+              className="kis-controls"
             >
-              <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-[#142328]/20 bg-[#FBF8F1] px-3 py-1.5">
-                <MessageSquare className="h-4 w-4 shrink-0 text-[#006456]" aria-hidden="true" />
+              <button type="button" aria-label={bn ? 'নমুনা নির্দেশ' : 'Suggested instructions'} aria-controls="kis-prompts" aria-expanded={showPrompts} onClick={() => setShowPrompts(v => !v)}>
+                <Sparkles size={20} /><span>{bn ? 'লোকাল নিয়ম' : 'Local rules'}</span>
+              </button>
+              <div className="kis-input">
                 <label htmlFor="front-edge-command" className="sr-only">
                   {t(lang, 'whatNeedsDoing')}
                 </label>
@@ -1624,7 +1660,7 @@ function WorkspaceShell({
                   id="front-edge-command"
                   value={instructionInput}
                   onChange={(e) => setInstructionInput(e.target.value)}
-                  placeholder={`${t(lang, 'whatNeedsDoing')} — ${t(lang, 'askPlaceholder')}`}
+                  placeholder={t(lang,'whatNeedsDoing')}
                   className="min-h-[38px] w-full bg-transparent text-sm text-[#142328] placeholder:text-[#46575D]/75 focus:outline-none"
                 />
               </div>
@@ -1634,7 +1670,8 @@ function WorkspaceShell({
                 disabled={planningBusy || !instructionInput.trim()}
                 className="min-h-[44px] rounded-xl bg-[#006456] px-4 py-2 text-xs font-semibold text-white hover:bg-[#005045] disabled:opacity-50 whitespace-nowrap shrink-0"
               >
-                {planningBusy ? '…' : t(lang, 'sendInstruction')}
+                <span className="sr-only">{t(lang,'sendInstruction')}</span>
+                {planningBusy ? '…' : <ArrowUp size={19}/>} 
               </button>
 
               <button
@@ -1665,14 +1702,6 @@ function WorkspaceShell({
                 )}
               </button>
 
-              <button
-                type="button"
-                onClick={() => setMobileTeamOpen(true)}
-                aria-label="Open team and rules"
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#142328]/20 bg-[#FBF8F1] px-3 py-2 text-xs font-medium text-[#142328] lg:hidden whitespace-nowrap shrink-0"
-              >
-                <Columns className="h-4 w-4" aria-hidden="true" />
-              </button>
             </form>
           </div>
         </div>
@@ -1727,7 +1756,8 @@ function WorkspaceShell({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid gap-2">
+              <button type="button" className="p-3 text-left" onClick={() => { setMobileTeamOpen(false); setZoomLevel('desk'); setViewMode('spatial'); navigateUrl('/office/'+officeSlug+'/desk'); }}>{t(lang,'deskZoom')}</button>
               <button type="button" onClick={() => { setMobileTeamOpen(false); setZoomLevel('team'); }} className="min-h-[44px] rounded-lg border border-[#142328]/18 bg-[#FBF8F1] text-xs font-semibold">
                 {t(lang, 'teamZoom')}
               </button>

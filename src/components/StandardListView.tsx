@@ -11,6 +11,7 @@ interface StandardListViewProps {
   desk: DeskPayload;
   activeTab: ListTab;
   canWrite: boolean;
+  saveStatus: 'ready' | 'saving' | 'saved' | 'error';
   restoreSignal: number;
   onChangeTab: (tab: ListTab) => void;
   onSelectThread: (thread: ThreadSummary) => void;
@@ -26,6 +27,7 @@ export function StandardListView({
   desk,
   activeTab,
   canWrite,
+  saveStatus,
   restoreSignal,
   onChangeTab,
   onSelectThread,
@@ -141,6 +143,13 @@ export function StandardListView({
               lang={lang}
               deskState={desk.deskState}
               canWrite={canWrite}
+              saveStatus={saveStatus}
+              onRetry={() => onChangeDraft({
+                content: desk.deskState.content,
+                selectionStart: desk.deskState.selectionStart,
+                selectionEnd: desk.deskState.selectionEnd,
+                scrollTop: desk.deskState.scrollTop,
+              })}
               restoreSignal={restoreSignal}
               onChangeDraft={onChangeDraft}
             />

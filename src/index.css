@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+:root {
+  --bg-paper: #F5F1E8;
+  --bg-paper-elevated: #FBF8F1;
+  --ink-graphite: #142328;
+  --ink-muted: #46575D;
+  --glass-pale: #C9E9ED;
+  --glass-surface: rgba(201, 233, 237, 0.42);
+  --amber-decision: #8A460C;
+  --amber-tint: #F7ECDF;
+  --teal-confirmed: #006456;
+  --teal-tint: #E2F1EE;
+  --border-hairline: rgba(20, 35, 40, 0.14);
+  --font-display: "Bricolage Grotesque", "Noto Sans Bengali", system-ui, sans-serif;
+  --font-body: "Plus Jakarta Sans", "Noto Sans Bengali", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-body);
+    background-color: var(--bg-paper);
+    color: var(--ink-graphite);
+    font-size: 16px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--bg-paper);
+    color: var(--ink-graphite);
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .font-mono-tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .bn-prose {
+    line-height: 1.7;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--teal-confirmed);
+    outline-offset: 2px;
+  }
+}
+
+/* Unmasked 3D spatial staging — intentionally no clip-path or mask-image */
+.spatial-stage {
+  perspective: 1400px;
+  transform-style: preserve-3d;
+}
+
+.spatial-plane {
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spatial-plane {
+    will-change: auto;
+    transition: none !important;
+  }
+}

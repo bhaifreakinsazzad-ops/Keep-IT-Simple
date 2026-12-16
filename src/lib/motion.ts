@@ -117,7 +117,8 @@ export function runRoomEntrance(root: HTMLElement | null, reduced: boolean): voi
  */
 export function bindRoomParallax(stageEl: HTMLElement | null, reduced: boolean): () => void {
   if (!stageEl || typeof window === 'undefined') return () => {};
-  const farLayer = document.querySelector('.room-parallax-far') as SVGGElement | null;
+  const room = document.querySelector<HTMLElement>('.kis-room');
+  const farLayer = room ?? document.querySelector<SVGGElement>('.room-parallax-far');
   const midLayer = document.querySelector('.room-parallax-mid') as SVGGElement | null;
   const deskLayer = document.querySelector('.room-parallax-desk') as SVGGElement | null;
 
@@ -142,6 +143,7 @@ export function bindRoomParallax(stageEl: HTMLElement | null, reduced: boolean):
         ease: cubicBezier(0.16, 1, 0.3, 1),
       });
     }
+    if (room) return;
     if (midLayer) {
       animate(midLayer, {
         translateX: lastNx * -9,
@@ -232,11 +234,11 @@ export function hoverThreadCard(
 
   // 1. Primary card spring physics — crisp energetic lift on enter, poised settle on leave
   runSpring(hoveredEl, {
-    translateY: active ? -12 : isSelfFocused ? -6 : 0,
+    translateY: active ? -5 : isSelfFocused ? -2 : 0,
     translateZ: active ? 44 : isSelfFocused ? 30 : 0,
-    rotateY: active ? 4.2 : isSelfFocused ? 2.4 : 0,
+    rotateY: active ? 2 : isSelfFocused ? 1 : 0,
     rotateX: active ? 1.8 : isSelfFocused ? 0.8 : 0,
-    scale: active ? 1.03 : isSelfFocused ? 1.02 : hasAnyFocused ? 0.974 : 1,
+    scale: active ? 1.012 : isSelfFocused ? 1.005 : hasAnyFocused ? 0.974 : 1,
     opacity: active ? 1 : isSelfFocused || !hasAnyFocused ? 1 : 0.78,
     ease: active
       ? spring({ mass: 0.72, stiffness: 360, damping: 22, velocity: 1.5 })

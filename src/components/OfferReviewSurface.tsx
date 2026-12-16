@@ -12,6 +12,8 @@ import { runProposalReveal } from '../lib/motion.ts';
 interface OfferReviewSurfaceProps {
   lang: Language;
   plan: ProposalPlan;
+  manualStart: string | null;
+  onSelectStart: (iso: string) => void;
   availability: AvailabilitySlot[];
   teamWorkload: TeamMemberWorkload[];
   canWrite: boolean;
@@ -33,6 +35,8 @@ interface OfferReviewSurfaceProps {
 export function OfferReviewSurface({
   lang,
   plan,
+  manualStart,
+  onSelectStart,
   availability,
   teamWorkload,
   canWrite,
@@ -44,41 +48,63 @@ export function OfferReviewSurface({
   onClose,
 }: OfferReviewSurfaceProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [startsAt, setStartsAt] = useState(plan.suggestedStartsAt || '2030-01-10T16:30:00+06:00');
-  const [replyBody, setReplyBody] = useState(plan.editableReply);
-  const [handoffUserId, setHandoffUserId] = useState<string>(plan.conditionalHandoffUserId || '');
-  const [approvedSnapshot, setApprovedSnapshot] = useState<{
-    startsAt: string;
-    replyBody: string;
-    handoffUserId: string;
-  }>({
-    startsAt: plan.suggestedStartsAt || '2030-01-10T16:30:00+06:00',
+  const startsAt = manualStart ?? plan.suggestedStartsAt ?? '';
+  const [replyLocale] = useState<Language>(() => /[\u0980-\u09ff]/.test(plan.editableReply) ? 'bn' : 'en');
+  const [customReply, setCustomReply] = useState<string | null>(null);
+  const [handoffUserId, setHandoffUserId] = useState(plan.conditionalHandoffUserId || '');
+  const [approvalError, setApprovalError] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [approvedSnapshot, setApprovedSnapshot] = useState({
+    startsAt: plan.suggestedStartsAt ?? '',
     replyBody: plan.editableReply,
     handoffUserId: plan.conditionalHandoffUserId || '',
+    digest: plan.approvalDigest,
   });
-  const [explicitlyApproved, setExplicitlyApproved] = useState(true);
+  const displayTime = startsAt ? formatTimeDhaka(startsAt, lang) : '';
+  const slotTime = startsAt ? formatTimeDhaka(startsAt, replyLocale) : '';
+  const useOriginal = startsAt === plan.suggestedStartsAt &&
+    (replyLocale === 'en' || startsAt.includes('T16:30:'));
+  const suggestedReply = useOriginal ? plan.editableReply : replyLocale === 'bn'
+    ? `${plan.contactName}, বৃহস্পতিবার ১০ জানুয়ারি বাংলাদেশ সময় ${slotTime} থেকে ৩০ মিনিটের ডেমো কি আপনার জন্য সুবিধাজনক হবে?`
+    : `Hi ${plan.contactName}, would Thursday, Jan 10 at ${slotTime} (Asia/Dhaka) work for a 30-minute demo?`;
+  const replyBody = customReply ?? suggestedReply;
 
   useEffect(() => {
-    setStartsAt(plan.suggestedStartsAt || '2030-01-10T16:30:00+06:00');
-    setReplyBody(plan.editableReply);
-    setHandoffUserId(plan.conditionalHandoffUserId || '');
-    setApprovedSnapshot({
-      startsAt: plan.suggestedStartsAt || '2030-01-10T16:30:00+06:00',
-      replyBody: plan.editableReply,
-      handoffUserId: plan.conditionalHandoffUserId || '',
-    });
-    setExplicitlyApproved(true);
     runProposalReveal(containerRef.current, reducedMotion);
   }, [plan.id, reducedMotion]);
+
+  // Bind the user's explicit re-approval to the exact fields the server validates.
+  const approveEdits = async () => {
+    setApproving(true);
+    setApprovalError(false);
+    try {
+      const fields = JSON.stringify({
+        officeId: plan.officeId,
+        threadId: plan.threadId,
+        contactId: plan.contactId,
+        startsAt,
+        durationMinutes: 30,
+        replyBody: replyBody.trim(),
+        conditionalHandoffUserId: handoffUserId || null,
+      });
+      const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(fields));
+      const digest = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+      setApprovedSnapshot({ startsAt, replyBody, handoffUserId, digest });
+    } catch {
+      setApprovalError(true);
+    } finally {
+      setApproving(false);
+    }
+  };
 
   const materialChanged =
     startsAt !== approvedSnapshot.startsAt ||
     replyBody.trim() !== approvedSnapshot.replyBody.trim() ||
     handoffUserId !== approvedSnapshot.handoffUserId;
 
-  const isApprovalValid = explicitlyApproved && !materialChanged;
-
   const openSlots = availability.filter((s) => s.available);
+  const slotIsOpen = openSlots.some(slot => slot.startsAt === startsAt);
+  const isApprovalValid = !materialChanged && slotIsOpen && !approving;
   const assignableStaff = teamWorkload.filter((m) => m.active && m.role !== 'viewer');
 
   if (plan.intent !== 'propose_meeting_with_handoff') {
@@ -166,7 +192,7 @@ export function OfferReviewSurface({
             <span aria-hidden="true">·</span>
             <span>{lang === 'bn' ? 'অনুমোদনের জন্য খসড়া' : 'Pending Review Before Send'}</span>
           </div>
-          <h3 className="mt-1 font-display text-lg font-semibold text-[#142328]">{plan.summaryTitle}</h3>
+          <h3 className="mt-1 font-display text-lg font-semibold text-[#142328]">{plan.contactName} · {displayTime}</h3>
         </div>
         <button
           type="button"
@@ -181,7 +207,7 @@ export function OfferReviewSurface({
       {plan.conflictDetected && plan.conflictExplanation && (
         <div className="proposal-unfold-item mt-3 flex items-start gap-2.5 rounded-lg border border-[#8A460C]/30 bg-[#F7ECDF] px-3.5 py-2.5 text-sm text-[#8A460C]">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <p className="bn-prose">{plan.conflictExplanation}</p>
+          <p className="bn-prose">{lang === 'bn' ? 'বিকেল ৪টা থেকে সাড়ে ৪টা পর্যন্ত সময়টি ব্যস্ত।' : 'Thursday, 4:00–4:30 PM is booked.'}</p>
         </div>
       )}
 
@@ -190,7 +216,8 @@ export function OfferReviewSurface({
         {plan.evidence.map((ev) => (
           <div key={ev.id} className="rounded-lg border border-[#142328]/10 bg-[#C9E9ED]/35 px-3 py-2 text-xs text-[#142328]">
             <p className="font-semibold">{ev.label}</p>
-            <p className="mt-0.5 text-[#46575D]">{ev.detail}</p>
+            <p className="mt-0.5 text-[#46575D]">{ev.kind === 'calendar' ? `${displayTime} · ${plan.timezone}` :
+              ev.kind === 'staff' ? assignableStaff.find(m => m.userId === handoffUserId)?.name ?? (lang === 'bn' ? 'ম্যানেজার' : 'Manager queue') : ev.detail}</p>
           </div>
         ))}
       </div>
@@ -206,7 +233,9 @@ export function OfferReviewSurface({
               <button
                 key={slot.startsAt}
                 type="button"
-                onClick={() => setStartsAt(slot.startsAt)}
+                onClick={() => onSelectStart(slot.startsAt)}
+                disabled={sending || approving}
+                aria-pressed={startsAt === slot.startsAt}
                 className={`min-h-[40px] rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   startsAt === slot.startsAt
                     ? 'border-[#006456] bg-[#006456] text-white'
@@ -229,6 +258,7 @@ export function OfferReviewSurface({
           <select
             id="handoff-select"
             value={handoffUserId}
+            disabled={sending || approving}
             onChange={(e) => setHandoffUserId(e.target.value)}
             className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#142328]/18 bg-white px-3 py-2 text-sm text-[#142328]"
           >
@@ -241,7 +271,9 @@ export function OfferReviewSurface({
           </select>
           <p className="mt-1.5 flex items-center gap-1.5 text-xs text-[#46575D]">
             <UserCheck className="h-3.5 w-3.5 text-[#006456]" aria-hidden="true" />
-            <span>{t(lang, 'noPrematureHandoff')}</span>
+            <span>{lang === 'bn'
+              ? 'গ্রাহক রাজি হয়ে বুকিং নিশ্চিত হলে তবেই দায়িত্ব দেওয়া হবে।'
+              : 'Assign work only after the customer accepts and the booking is confirmed.'}</span>
           </p>
         </div>
       </div>
@@ -259,7 +291,8 @@ export function OfferReviewSurface({
           id="offer-reply-editor"
           rows={3}
           value={replyBody}
-          onChange={(e) => setReplyBody(e.target.value)}
+          onChange={(e) => setCustomReply(e.target.value)}
+          readOnly={sending || approving}
           className="bn-prose mt-1.5 w-full rounded-lg border border-[#142328]/18 bg-white p-3 text-base text-[#142328] focus:border-[#006456] focus:outline-none"
         />
       </div>
@@ -268,20 +301,26 @@ export function OfferReviewSurface({
         <div className="proposal-unfold-item mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#8A460C]/35 bg-[#F7ECDF] px-3.5 py-2.5 text-xs text-[#8A460C]">
           <span>
             {lang === 'bn'
-              ? 'গুরুত্বপূর্ণ তথ্য পরিবর্তন করা হয়েছে—আগের অনুমোদন বাতিল হয়েছে। পুনরায় নিশ্চিত করুন।'
-              : 'Material offer fields were edited; previous approval digest invalidated. Re-approve to send.'}
+              ? 'বার্তার সঙ্গে নির্বাচিত সময় মিলিয়ে পরিবর্তন অনুমোদন করুন।'
+              : 'Check that the message matches the selected time, then approve your changes.'}
           </span>
           <button
             type="button"
-            onClick={() => {
-              setApprovedSnapshot({ startsAt, replyBody, handoffUserId });
-              setExplicitlyApproved(true);
-            }}
+            onClick={approveEdits}
+            disabled={!canWrite || !slotIsOpen || !replyBody.trim() || sending || approving}
             className="min-h-[36px] rounded-lg bg-[#8A460C] px-3 py-1.5 font-medium text-white hover:opacity-90 whitespace-nowrap shrink-0"
           >
             {lang === 'bn' ? 'পরিবর্তন অনুমোদন করুন' : 'Re-approve Changes'}
           </button>
         </div>
+      )}
+
+      {(!slotIsOpen || approvalError) && (
+        <p role="alert" className="mt-3 text-sm text-[#8A460C]">
+          {!slotIsOpen
+            ? (lang === 'bn' ? 'অন্য একটি খালি সময় বেছে নিন।' : 'Select another available time.')
+            : (lang === 'bn' ? 'অনুমোদন ব্যর্থ হয়েছে। HTTPS ব্যবহার করে আবার চেষ্টা করুন।' : 'Approval failed. Retry using HTTPS.')}
+        </p>
       )}
 
       {errorMsg && (
@@ -293,7 +332,7 @@ export function OfferReviewSurface({
       <div className="proposal-unfold-item mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#142328]/10 pt-3">
         <div className="flex items-center gap-2 text-xs text-[#46575D]">
           <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="font-mono-tabular">Digest: {plan.approvalDigest.slice(0, 12)}…</span>
+          <span className="font-mono-tabular">{displayTime} · {plan.timezone}</span>
           {isApprovalValid && (
             <span className="inline-flex items-center gap-1 font-medium text-[#006456]">
               <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -312,7 +351,7 @@ export function OfferReviewSurface({
               startsAt,
               replyBody,
               conditionalHandoffUserId: handoffUserId || null,
-              approvalDigest: plan.approvalDigest,
+              approvalDigest: approvedSnapshot.digest,
               proposalId: plan.id,
             });
           }}

@@ -33,7 +33,14 @@ export function SpatialSightlines({
     }
 
     const compute = () => {
-      const stageRect = stageEl.getBoundingClientRect();
+      const scene = stageEl.querySelector('.kis-scene');
+      const work = stageEl.querySelector('.center-work-plane')?.getBoundingClientRect();
+      const wall = stageEl.querySelector('.wall-timeline-plane')?.getBoundingClientRect();
+      if (!scene || !work || !wall || !wall.width || window.innerWidth < 1024) {
+        setPaths(null);
+        return;
+      }
+      const stageRect = scene.getBoundingClientRect();
       const cardEl = stageEl.querySelector(
         `.thread-rail-card[data-thread-id="${activeThreadId}"]`
       ) as HTMLElement | null;
@@ -51,49 +58,39 @@ export function SpatialSightlines({
       let conflictPath: string | null = null;
       let ownerPath: string | null = null;
 
-      // Connect to occupied 16:00 wall slot (amber warning ray)
-      const occupiedEl = stageEl.querySelector('.wall-slot-occupied') as HTMLElement | null;
-      if (occupiedEl) {
-        const r = occupiedEl.getBoundingClientRect();
-        const endX = r.left - stageRect.left + r.width * 0.5;
-        const endY = r.bottom - stageRect.top - 2;
-        const ctrl1X = startX + (endX - startX) * 0.35;
-        const ctrl1Y = startY - 70;
-        const ctrl2X = endX - 30;
-        const ctrl2Y = endY + 55;
-        conflictPath = `M ${startX.toFixed(1)} ${startY.toFixed(1)} C ${ctrl1X.toFixed(1)} ${ctrl1Y.toFixed(1)}, ${ctrl2X.toFixed(1)} ${ctrl2Y.toFixed(1)}, ${endX.toFixed(1)} ${endY.toFixed(1)}`;
-        anchors.push({ x: endX, y: endY, tone: 'amber' });
+      // Keep connections in the gutters so no line crosses the message or draft.
+      const gap = (work.top - wall.bottom) / 2;
+      const lane = work.top - stageRect.top - gap;
+      const left = work.left - stageRect.left - gap;
+      const right = work.right - stageRect.left + gap;
+      const route = (x: number, y: number, offset: number) => {
+        const top = lane + offset;
+        return `M ${startX} ${startY} H ${left - 6} q 6 0 6 -6 V ${top + 6} q 0 -6 6 -6 H ${x - 6} Q ${x} ${top} ${x} ${top - 6} V ${y}`;
+      };
+      const slots = Array.from(stageEl.querySelectorAll('.wall-slot-node'));
+      const busy = slots.findIndex(slot => slot.classList.contains('wall-slot-occupied'));
+      const options = slots.slice(busy + 1).filter(slot => slot.classList.contains('wall-slot-open'));
+      const selected = options.find(slot => slot.getAttribute('aria-pressed') === 'true');
+      const targets = selected ? [selected] : options.slice(0, 2);
+      if (busy >= 0) targets.unshift(slots[busy]);
+      for (const slot of targets) {
+        const rect = slot.getBoundingClientRect();
+        const x = rect.left + rect.width / 2 - stageRect.left;
+        const y = rect.bottom - stageRect.top;
+        const occupied = slot === slots[busy];
+        if (occupied) conflictPath = route(x, y, -4);
+        else openPaths.push(route(x, y, 0));
+        anchors.push({ x, y, tone: occupied ? 'amber' : 'teal' });
       }
-
-      // Connect to open 16:30 / 17:00 slots (teal solution rays)
-      const openEls = Array.from(stageEl.querySelectorAll('.wall-slot-open')) as HTMLElement[];
-      for (const slotEl of openEls.slice(0, 2)) {
-        const r = slotEl.getBoundingClientRect();
-        const endX = r.left - stageRect.left + r.width * 0.5;
-        const endY = r.bottom - stageRect.top - 2;
-        const ctrl1X = startX + (endX - startX) * 0.38;
-        const ctrl1Y = startY - 58;
-        const ctrl2X = endX - 24;
-        const ctrl2Y = endY + 46;
-        openPaths.push(
-          `M ${startX.toFixed(1)} ${startY.toFixed(1)} C ${ctrl1X.toFixed(1)} ${ctrl1Y.toFixed(1)}, ${ctrl2X.toFixed(1)} ${ctrl2Y.toFixed(1)}, ${endX.toFixed(1)} ${endY.toFixed(1)}`
-        );
-        anchors.push({ x: endX, y: endY, tone: 'teal' });
-      }
-
-      // Connect across desk to assigned team owner in right rail
       if (activeAssignedUserId) {
-        const ownerEl = stageEl.querySelector(
+        const owner = stageEl.querySelector(
           `.team-workload-item[data-user-id="${activeAssignedUserId}"]`
-        ) as HTMLElement | null;
-        if (ownerEl) {
-          const r = ownerEl.getBoundingClientRect();
-          const endX = r.left - stageRect.left + 4;
-          const endY = r.top - stageRect.top + r.height * 0.5;
-          const midX = (startX + endX) * 0.5;
-          const arcY = Math.min(startY, endY) - 28;
-          ownerPath = `M ${startX.toFixed(1)} ${startY.toFixed(1)} Q ${midX.toFixed(1)} ${arcY.toFixed(1)}, ${endX.toFixed(1)} ${endY.toFixed(1)}`;
-          anchors.push({ x: endX, y: endY, tone: 'teal' });
+        )?.getBoundingClientRect();
+        if (owner) {
+          const x = owner.left - stageRect.left;
+          const y = owner.top - stageRect.top + owner.height / 2;
+          ownerPath = `M ${startX} ${startY} H ${left - 6} q 6 0 6 -6 V ${lane + 10} q 0 -6 6 -6 H ${right - 6} q 6 0 6 6 V ${y - 6} q 0 6 6 6 H ${x}`;
+          anchors.push({ x, y, tone: 'teal' });
         }
       }
 
@@ -109,8 +106,16 @@ export function SpatialSightlines({
 
     const rafId = window.requestAnimationFrame(compute);
     const settleId = window.setTimeout(compute, 220);
+    const observer = new ResizeObserver(compute);
+    observer.observe(stageEl);
+    const timeline = stageEl.querySelector('.wall-timeline-plane');
+    if (timeline) observer.observe(timeline);
+    const selection = new MutationObserver(compute);
+    if (timeline) selection.observe(timeline, { subtree: true, attributes: true, attributeFilter: ['aria-pressed'] });
     window.addEventListener('resize', compute);
     return () => {
+      observer.disconnect();
+      selection.disconnect();
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(settleId);
       window.removeEventListener('resize', compute);

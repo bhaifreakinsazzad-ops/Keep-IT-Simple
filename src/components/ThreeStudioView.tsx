@@ -11,6 +11,9 @@ interface ThreeStudioViewProps {
   desk: DeskPayload;
   onSelectThreadToDesk: (thread: ThreadSummary) => void;
   onReturnToDesk: () => void;
+  onResume: () => void;
+  onSelectTime: (iso: string) => void;
+  quiet: boolean;
 }
 
 interface PickableMeta {
@@ -19,6 +22,7 @@ interface PickableMeta {
   title: string;
   subtitle: string;
   thread?: ThreadSummary;
+  startsAt?: string;
   baseY: number;
 }
 
@@ -100,31 +104,47 @@ function makeTerraceTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function makeLabelTexture(title: string, subtitle: string, accentHex: string): THREE.CanvasTexture {
+function makeLabelTexture(title: string, subtitle: string, accentHex: string, schedule = false): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#FBF8F1';
-    ctx.fillRect(0, 0, 512, 256);
-    ctx.fillStyle = accentHex;
-    ctx.fillRect(0, 0, 14, 256);
-    ctx.strokeStyle = 'rgba(20, 35, 40, 0.16)';
+    const base = ctx.createLinearGradient(0,0,495,256);
+    const busy = accentHex === '#8A460C';
+    base.addColorStop(0, schedule ? busy ? '#663812' : '#103632' : '#fffef9');
+    base.addColorStop(1, schedule ? busy ? '#995818' : '#006457' : '#e0eee8');
+    ctx.beginPath();
+    ctx.roundRect(2, 2, 508, 252, 32);
+    ctx.fillStyle = base;
+    ctx.fill();
+    ctx.strokeStyle = schedule ? '#e4ffe885' : '#ffffff';
     ctx.lineWidth = 4;
-    ctx.strokeRect(2, 2, 508, 252);
-
-    ctx.fillStyle = '#142328';
-    ctx.font = 'bold 34px system-ui, sans-serif';
-    ctx.fillText(title.slice(0, 26), 36, 92);
-
-    ctx.fillStyle = '#46575D';
-    ctx.font = '24px system-ui, sans-serif';
-    ctx.fillText(subtitle.slice(0, 36), 36, 148);
-
-    ctx.fillStyle = accentHex;
-    ctx.font = 'bold 20px monospace';
-    ctx.fillText('KEEP IT SIMPLE · LIVE RECORD', 36, 208);
+    ctx.stroke();
+    ctx.fillStyle = schedule ? '#c5fff1' : accentHex;
+    ctx.font = '600 24px system-ui';
+    if (!schedule) ctx.fillText('Keep IT Simple', 36, 50);
+    ctx.fillStyle = schedule ? '#ffffff' : '#112e29';
+    ctx.font = schedule ? '600 59px system-ui' : '600 42px system-ui';
+    ctx.fillText(title, 36, schedule ? 111 : 114, 440);
+    ctx.fillStyle = schedule ? '#fff8e6' : '#31534c';
+    ctx.font = schedule ? '38px system-ui' : '31px system-ui';
+    if (schedule) {
+      ctx.fillText(subtitle, 36, 194, 440);
+    } else {
+      let line = '';
+      let row = 0;
+      for (const word of subtitle.split(' ')) {
+        if (line && ctx.measureText(line + word).width > 430) {
+          if (row) { line = line.trim() + '…'; break; }
+          ctx.fillText(line, 36, 169, 440);
+          line = '';
+          row++;
+        }
+        line += word + ' ';
+      }
+      ctx.fillText(line, 36, 169 + row * 46, 440);
+    }
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -134,7 +154,7 @@ function makeLabelTexture(title: string, subtitle: string, accentHex: string): T
 type CameraPreset = 'overview' | 'desk' | 'wall' | 'skyline';
 
 const CAMERA_PRESETS: Record<CameraPreset, { pos: [number, number, number]; target: [number, number, number] }> = {
-  overview: { pos: [4.8, 3.3, 6.2], target: [0, 0.9, -0.4] },
+  overview: { pos: [0.55, 2.15, 4.15], target: [0, 1.38, -0.45] },
   desk: { pos: [0.4, 2.55, 3.2], target: [0, 0.85, 0.2] },
   wall: { pos: [0.1, 2.25, 4.4], target: [0, 2.05, -2.4] },
   skyline: { pos: [-4.4, 2.8, 4.6], target: [0, 1.4, -3.5] },
@@ -145,35 +165,46 @@ export function ThreeStudioView({
   desk,
   onSelectThreadToDesk,
   onReturnToDesk,
+  onSelectTime,
+  onResume,
+  quiet,
 }: ThreeStudioViewProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [preset, setPreset] = useState<CameraPreset>('overview');
   const [sunWarmth, setSunWarmth] = useState(0.55);
   const [autoOrbit, setAutoOrbit] = useState(false);
-  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [dockCollapsed, setDockCollapsed] = useState(true);
   const [selectedItem, setSelectedItem] = useState<PickableMeta | null>(null);
   const [rendererError, setRendererError] = useState<string | null>(null);
 
+  const invalidate = useRef<() => void>(() => {});
+  const [systemQuiet, setSystemQuiet] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const still = quiet || systemQuiet;
+  useEffect(() => {
+    const media = matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setSystemQuiet(media.matches);
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
   const presetRef = useRef<CameraPreset>('overview');
   const targetTransitionRef = useRef(false);
   const sunWarmthRef = useRef(0.55);
   const autoOrbitRef = useRef(false);
 
-  useEffect(() => {
-    presetRef.current = preset;
-    targetTransitionRef.current = true;
-  }, [preset]);
 
   useEffect(() => {
     sunWarmthRef.current = sunWarmth;
+    invalidate.current();
   }, [sunWarmth]);
 
   useEffect(() => {
     autoOrbitRef.current = autoOrbit;
+    invalidate.current();
   }, [autoOrbit]);
 
   useEffect(() => {
     const container = mountRef.current;
+    targetTransitionRef.current = true;
     if (!container) return;
 
     const disposables: Array<{ dispose: () => void }> = [];
@@ -193,7 +224,7 @@ export function ThreeStudioView({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1 : 2));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = .79;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     if (!isSoftwareGl) {
       renderer.shadowMap.enabled = true;
@@ -210,6 +241,7 @@ export function ThreeStudioView({
     const roomEnv = new RoomEnvironment();
     const envTarget = pmrem.fromScene(roomEnv, 0.04);
     scene.environment = envTarget.texture;
+    scene.environmentIntensity = .32;
     roomEnv.dispose();
     disposables.push(envTarget, pmrem);
 
@@ -217,10 +249,15 @@ export function ThreeStudioView({
     camera.position.set(...CAMERA_PRESETS.overview.pos);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
+    controls.addEventListener('start', () => { targetTransitionRef.current = false; });
+    controls.enableDamping = !still;
+    controls.enablePan = false;
+    controls.minPolarAngle = .55;
     controls.dampingFactor = 0.06;
     controls.minDistance = 2.2;
-    controls.maxDistance = 14;
+    controls.maxDistance = 8;
+    controls.maxAzimuthAngle = .85;
+    controls.minAzimuthAngle = -.85;
     controls.maxPolarAngle = Math.PI * 0.49;
     controls.target.set(...CAMERA_PRESETS.overview.target);
     disposables.push(controls);
@@ -254,25 +291,25 @@ export function ThreeStudioView({
     const floorTex = makeTerraceTexture();
     disposables.push(woodTex, brassTex, floorTex);
 
-    const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.56, metalness: 0.04 });
+    const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0x855c44, roughness: 0.56, metalness: 0.04 });
     const brassMat = new THREE.MeshStandardMaterial({ map: brassTex, roughness: 0.28, metalness: 0.85 });
     const glassMat = new THREE.MeshPhysicalMaterial({
-      color: '#D5EEF2',
+      color: '#3f5a55',
       roughness: 0.14,
       metalness: 0.05,
-      transmission: 0.45,
+      transmission: 0,
       transparent: true,
       opacity: 0.86,
       thickness: 0.2,
     });
-    const ceramicMat = new THREE.MeshStandardMaterial({ color: '#FBF8F1', roughness: 0.35, metalness: 0.02 });
+    const ceramicMat = new THREE.MeshStandardMaterial({ color: '#efe3cc', roughness: 0.35, metalness: 0.02 });
     const darkInkMat = new THREE.MeshStandardMaterial({ color: '#142328', roughness: 0.45, metalness: 0.12 });
     const brandTealMat = new THREE.MeshStandardMaterial({
       color: desk.office.brandColor || '#006456',
       roughness: 0.38,
       metalness: 0.08,
     });
-    const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.82, metalness: 0.02 });
+    const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, color: 0x544131, roughness: 0.82, metalness: 0.02 });
     disposables.push(woodMat, brassMat, glassMat, ceramicMat, darkInkMat, brandTealMat, floorMat);
 
     // Room Floor & Architectural Back Wall
@@ -283,53 +320,31 @@ export function ThreeStudioView({
     scene.add(floorMesh);
     disposables.push(floorGeo);
 
-    // Architectural Window Frame & Horizon Skyline (Group 1)
-    const roomGroup = new THREE.Group();
-    const backWallLeftGeo = new THREE.BoxGeometry(3.4, 4.4, 0.25);
-    const backWallLeft = new THREE.Mesh(backWallLeftGeo, ceramicMat);
-    backWallLeft.position.set(-4.3, 2.2, -3.2);
-    backWallLeft.receiveShadow = true;
-    roomGroup.add(backWallLeft);
-
-    const backWallRight = new THREE.Mesh(backWallLeftGeo, ceramicMat);
-    backWallRight.position.set(4.3, 2.2, -3.2);
-    backWallRight.receiveShadow = true;
-    roomGroup.add(backWallRight);
-
-    const sillGeo = new THREE.BoxGeometry(5.6, 0.22, 0.45);
-    const sill = new THREE.Mesh(sillGeo, woodMat);
-    sill.position.set(0, 0.9, -3.15);
-    roomGroup.add(sill);
-
-    const lintel = new THREE.Mesh(sillGeo, darkInkMat);
-    lintel.position.set(0, 3.8, -3.15);
-    roomGroup.add(lintel);
-
-    const mullionGeo = new THREE.BoxGeometry(0.08, 2.9, 0.12);
-    for (const mx of [-1.4, 0, 1.4]) {
-      const m = new THREE.Mesh(mullionGeo, darkInkMat);
-      m.position.set(mx, 2.35, -3.15);
-      roomGroup.add(m);
+    // Keep the local city view behind the desk and add real architectural depth.
+    const view = new THREE.TextureLoader().load('/office-morning.webp', () => invalidate.current());
+    view.colorSpace = THREE.SRGBColorSpace;
+    const viewMat = new THREE.MeshBasicMaterial({ map: view, toneMapped: false });
+    const viewGeo = new THREE.PlaneGeometry(13.6, 8.51);
+    const windowView = new THREE.Mesh(viewGeo, viewMat);
+    windowView.position.set(0, 1.8, -3.5);
+    scene.add(windowView);
+    const panel = new THREE.BoxGeometry(.14, 6.8, 14);
+    const rib = new THREE.BoxGeometry(.12, 6.8, .075);
+    const shelf = new THREE.BoxGeometry(13.8, .15, .7);
+    for (const side of [-1,1]) {
+      const wall = new THREE.Mesh(panel, woodMat);
+      wall.position.set(side * 5.8, 3.4, 3.5);
+      scene.add(wall);
+      for (let n = 0; n < 54; n++) {
+        const slat = new THREE.Mesh(rib, darkInkMat);
+        slat.position.set(side * 5.68, 3.4, -3.46 + n * .18);
+        scene.add(slat);
+      }
     }
-
-    // Distant Dhaka skyline silhouettes beyond the window
-    const skylineMat = new THREE.MeshStandardMaterial({ color: '#99B7BC', roughness: 0.85, metalness: 0.05 });
-    disposables.push(backWallLeftGeo, sillGeo, mullionGeo, skylineMat);
-    const towerSpecs = [
-      [-6.5, 2.4, -10.5, 1.8, 4.8],
-      [-3.8, 1.8, -12, 1.4, 3.6],
-      [-1.1, 2.9, -13.5, 1.6, 5.8],
-      [2.2, 2.1, -11.8, 1.9, 4.2],
-      [5.4, 2.6, -12.6, 1.5, 5.2],
-    ];
-    for (const [x, y, z, w, h] of towerSpecs) {
-      const tGeo = new THREE.BoxGeometry(w, h, w * 0.9);
-      const tMesh = new THREE.Mesh(tGeo, skylineMat);
-      tMesh.position.set(x, y, z);
-      roomGroup.add(tMesh);
-      disposables.push(tGeo);
-    }
-    scene.add(roomGroup);
+    const sill = new THREE.Mesh(shelf, woodMat);
+    sill.position.set(0, .41, -3.22);
+    scene.add(sill);
+    disposables.push(view, viewMat, viewGeo, panel, rib, shelf);
 
     // Executive Glass & Oak Desk Assembly (Group 2: 10 sub-parts)
     const deskGroup = new THREE.Group();
@@ -363,6 +378,12 @@ export function ThreeStudioView({
       deskGroup.add(collar);
     }
 
+    const matGeo = new THREE.BoxGeometry(2.02, .016, 1.28);
+    const pad = new THREE.Mesh(matGeo, brandTealMat);
+    pad.position.set(0,.93,.25);
+    deskGroup.add(pad);
+    disposables.push(matGeo);
+
     // Center Proposal Tablet on Desk
     const tabletFrameGeo = new THREE.BoxGeometry(1.18, 0.04, 0.82);
     const tabletFrame = new THREE.Mesh(tabletFrameGeo, darkInkMat);
@@ -375,7 +396,7 @@ export function ThreeStudioView({
       desk.office.brandColor || '#006456'
     );
     const tabletScreenGeo = new THREE.PlaneGeometry(1.1, 0.74);
-    const tabletScreenMat = new THREE.MeshStandardMaterial({ map: tabletTex, roughness: 0.42 });
+    const tabletScreenMat = new THREE.MeshBasicMaterial({ map: tabletTex, toneMapped: false });
     const tabletScreen = new THREE.Mesh(tabletScreenGeo, tabletScreenMat);
     tabletScreen.rotation.x = -Math.PI / 2 + 0.05;
     tabletScreen.position.set(0, 0.962, 0.28);
@@ -396,14 +417,31 @@ export function ThreeStudioView({
     const trayGeo = new THREE.BoxGeometry(0.42, 0.025, 0.14);
     const tray = new THREE.Mesh(trayGeo, brassMat);
     tray.position.set(0.95, 0.935, 0.56);
-    deskGroup.add(cup, tray);
+    const coffeeGeo = new THREE.CircleGeometry(.067, 40);
+    const handleGeo = new THREE.TorusGeometry(.044, .009, 8, 24);
+    const coasterGeo = new THREE.CylinderGeometry(.128, .125, .012, 40);
+    const coffee = new THREE.Mesh(coffeeGeo, darkInkMat);
+    const handle = new THREE.Mesh(handleGeo, ceramicMat);
+    const coaster = new THREE.Mesh(coasterGeo, woodMat);
+    coffee.rotation.x = -Math.PI/2;
+    coffee.position.set(1.36, 1.0525, .42);
+    handle.position.set(1.43, 1, .42);
+    coaster.position.set(1.36, .926, .42);
+    cup.position.y += .012;
+    const penGeo = new THREE.CylinderGeometry(.014,.014,.34,12);
+    const pen = new THREE.Mesh(penGeo, darkInkMat);
+    pen.position.set(.95,.966,.56);
+    pen.rotation.z = Math.PI / 2;
+    deskGroup.add(cup, tray, handle, coaster, coffee, pen);
+    disposables.push(coffeeGeo, handleGeo, coasterGeo, penGeo);
 
     scene.add(deskGroup);
     disposables.push(topGlassGeo, apronGeo, legGeo, collarGeo, tabletFrameGeo, tabletScreenGeo, tabletTex, tabletScreenMat, cupGeo, trayGeo);
 
     // Brass Articulated Desk Lamp (Group 3: 5 parts)
     const lampGroup = new THREE.Group();
-    lampGroup.position.set(-1.52, 0.92, -0.35);
+    lampGroup.position.set(1.56, 0.92, -0.48);
+    lampGroup.rotation.y = Math.PI;
     const baseGeo = new THREE.CylinderGeometry(0.16, 0.18, 0.04, 24);
     const stem1Geo = new THREE.CylinderGeometry(0.022, 0.022, 0.55, 12);
     const stem2Geo = new THREE.CylinderGeometry(0.018, 0.018, 0.42, 12);
@@ -441,27 +479,28 @@ export function ThreeStudioView({
 
     // Interactive Floating Wall Schedule & Customer Thread Slabs (Pickable!)
     const pickableMeshes: THREE.Mesh[] = [tabletScreen];
-    const cardGeo = new THREE.BoxGeometry(0.92, 0.5, 0.04);
+    const cardGeo = new THREE.PlaneGeometry(1.05, .52);
     disposables.push(cardGeo);
 
     // Thursday Wall Schedule Slabs
-    desk.availabilityThursday.slice(0, 4).forEach((slot, idx) => {
+    desk.availabilityThursday.forEach((slot, idx) => {
       const tex = makeLabelTexture(
         formatTimeDhaka(slot.startsAt, lang),
-        slot.available ? 'Open 30m Window' : 'Occupied (Protected)',
-        slot.available ? '#006456' : '#8A460C'
+        slot.available ? (lang === 'bn' ? 'খালি · ৩০ মিনিট' : 'Available · 30 min') : (lang === 'bn' ? 'ব্যস্ত' : 'Occupied'),
+        slot.available ? '#006456' : '#8A460C', true
       );
-      const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.36 });
+      const mat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, alphaTest: .5, side: THREE.DoubleSide });
       const mesh = new THREE.Mesh(cardGeo, mat);
-      const bx = -1.65 + idx * 1.1;
-      const by = 2.05;
+      const bx = (idx - (desk.availabilityThursday.length - 1) / 2) * 1.1;
+      const by = 2.67;
       mesh.position.set(bx, by, -2.42);
       mesh.castShadow = true;
       mesh.userData.pickable = {
         id: `slot-${slot.startsAt}`,
         kind: 'slot',
+        startsAt: slot.available ? slot.startsAt : undefined,
         title: formatTimeDhaka(slot.startsAt, lang),
-        subtitle: slot.available ? 'Thursday open slot (available to offer)' : 'Occupied calendar block',
+        subtitle: slot.available ? (lang === 'bn' ? 'বৃহস্পতিবার · খালি' : 'Thursday · Available') : (lang === 'bn' ? 'ব্যস্ত' : 'Occupied'),
         baseY: by,
       } satisfies PickableMeta;
       scene.add(mesh);
@@ -476,13 +515,13 @@ export function ThreeStudioView({
         th.lastMessagePreview,
         th.status === 'booked' ? '#006456' : '#8A460C'
       );
-      const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.38 });
+      const mat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, alphaTest: .5, side: THREE.DoubleSide });
       const mesh = new THREE.Mesh(cardGeo, mat);
-      const bx = -2.25;
-      const by = 1.24 + idx * 0.14;
-      const bz = -0.35 + idx * 0.56;
+      const bx = -1.68 + Math.floor(idx / 2) * 1.14;
+      const by = 1.91 - (idx % 2) * .58;
+      const bz = -.32;
       mesh.position.set(bx, by, bz);
-      mesh.rotation.y = 0.45;
+      mesh.rotation.y = 0.26;
       mesh.rotation.x = -0.2;
       mesh.castShadow = true;
       mesh.userData.pickable = {
@@ -514,6 +553,7 @@ export function ThreeStudioView({
       renderer.domElement.style.cursor = hoveredMesh ? 'pointer' : 'grab';
     };
 
+    const onLeave = () => { hoveredMesh = null; schedule(); };
     const onPointerDown = (e: PointerEvent) => {
       pointerDownPos = { x: e.clientX, y: e.clientY };
     };
@@ -534,28 +574,43 @@ export function ThreeStudioView({
 
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerleave', onLeave);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
 
     const onResize = () => {
       if (!container) return;
       const w = container.clientWidth;
       const h = container.clientHeight;
+      if (!w || !h) return;
       camera.aspect = w / h;
+      camera.fov = Math.min(92, Math.max(44, THREE.MathUtils.radToDeg(2 * Math.atan(.58 / camera.aspect))));
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
     window.addEventListener('resize', onResize);
 
     // Frame-rate independent animation loop
-    const clock = new THREE.Clock();
+    let lastFrame = performance.now();
     const desiredCamPos = new THREE.Vector3(...CAMERA_PRESETS.overview.pos);
     const desiredTarget = new THREE.Vector3(...CAMERA_PRESETS.overview.target);
     let rafId = 0;
+    function schedule() {
+      if (!rafId && !document.hidden) rafId = window.requestAnimationFrame(tick);
+    }
+    invalidate.current = schedule;
+    controls.addEventListener('change', schedule);
+    document.addEventListener('visibilitychange', schedule);
+    renderer.domElement.addEventListener('pointermove', schedule);
+    const resize = new ResizeObserver(() => { onResize(); schedule(); });
+    resize.observe(container);
 
     const tick = () => {
-      rafId = window.requestAnimationFrame(tick);
-      const dt = Math.min(clock.getDelta(), 0.05);
-      const damping = 1 - Math.exp(-8 * dt);
+      rafId = 0;
+      if (document.hidden) return;
+      const now = performance.now();
+      const dt = Math.min((now - lastFrame) / 1000, .05);
+      lastFrame = now;
+      const damping = still ? 1 : 1 - Math.exp(-8 * dt);
 
       // Smooth preset camera glide
       if (targetTransitionRef.current) {
@@ -569,9 +624,9 @@ export function ThreeStudioView({
         }
       }
 
-      controls.autoRotate = autoOrbitRef.current;
+      controls.autoRotate = !still && autoOrbitRef.current;
       controls.autoRotateSpeed = 0.65;
-      controls.update();
+      controls.update(dt);
 
       // Sunlight warmth interpolation
       const warmth = sunWarmthRef.current;
@@ -584,19 +639,27 @@ export function ThreeStudioView({
       for (const mesh of pickableMeshes) {
         const meta = mesh.userData.pickable as PickableMeta | undefined;
         if (!meta) continue;
-        const targetY = meta.baseY + (mesh === hoveredMesh ? 0.14 : 0);
-        mesh.position.y += (targetY - mesh.position.y) * (1 - Math.exp(-12 * dt));
+        const targetY = meta.baseY + (mesh === hoveredMesh ? 0.04 : 0);
+        mesh.position.y += (targetY - mesh.position.y) * (still ? 1 : 1 - Math.exp(-12 * dt));
+        if (Math.abs(mesh.position.y - targetY) > .001) schedule();
       }
 
       renderer.render(scene, camera);
+      if (targetTransitionRef.current || controls.autoRotate) schedule();
     };
     tick();
 
     return () => {
+      invalidate.current = () => {};
+      resize.disconnect();
+      controls.removeEventListener('change', schedule);
+      document.removeEventListener('visibilitychange', schedule);
+      renderer.domElement.removeEventListener('pointermove', schedule);
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerleave', onLeave);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       for (const d of disposables) {
         try {
@@ -607,10 +670,10 @@ export function ThreeStudioView({
       }
       renderer.dispose();
     };
-  }, [desk, lang]);
+  }, [desk, lang, still]);
 
   return (
-    <div className="relative h-[calc(100vh-140px)] min-h-[540px] w-full overflow-hidden rounded-2xl border border-[#142328]/18 bg-[#EFE9DC] shadow-sm">
+    <div className="studio-explore relative h-[calc(100dvh-65px)] min-h-[540px] w-full overflow-hidden rounded-2xl border border-[#142328]/18 bg-[#EFE9DC] shadow-sm">
       {rendererError ? (
         <div className="flex h-full items-center justify-center p-8 text-center">
           <div className="max-w-md rounded-xl border border-[#8A460C]/35 bg-[#FBF8F1] p-6">
@@ -637,20 +700,22 @@ export function ThreeStudioView({
           className="pointer-events-auto inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#142328]/20 bg-[#FBF8F1] px-3 py-1.5 text-xs font-semibold text-[#142328] shadow-sm hover:bg-white"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{lang === 'bn' ? 'ডেস্কে ফিরুন' : 'Back to Desk'}</span>
+          <span>{lang === 'bn' ? 'মিটিং রুম' : 'Meeting room'}</span>
         </button>
         <div className="rounded-lg border border-[#142328]/16 bg-[#FBF8F1] px-3 py-1.5 text-xs font-semibold text-[#142328] shadow-sm">
-          {desk.office.name} · 3D Architectural Studio
+          {desk.office.name} · {lang === 'bn' ? 'অফিস' : 'Office'}
         </div>
       </div>
 
       {/* Selected Node Inspector Card */}
       {selectedItem && (
-        <div className="absolute right-4 top-4 w-72 rounded-xl border border-[#142328]/18 bg-[#FBF8F1] p-4 shadow-md">
+        <div className="absolute right-4 top-16 w-[min(18rem,calc(100%-32px))] rounded-xl border border-[#142328]/18 bg-[#FBF8F1] p-4 shadow-md">
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wide text-[#006456]">
-                {selectedItem.kind}
+                {lang === 'bn'
+                  ? { thread: 'বার্তা', slot: 'সময়', desk_tablet: 'খসড়া', lamp: 'আলো' }[selectedItem.kind]
+                  : { thread: 'Conversation', slot: 'Time', desk_tablet: 'Draft', lamp: 'Lamp' }[selectedItem.kind]}
               </p>
               <h3 className="font-display text-sm font-semibold text-[#142328]">{selectedItem.title}</h3>
             </div>
@@ -659,17 +724,28 @@ export function ThreeStudioView({
               onClick={() => setSelectedItem(null)}
               className="rounded px-1.5 py-0.5 text-xs text-[#46575D] hover:bg-[#142328]/5"
             >
-              Close
+              {lang === 'bn' ? 'বন্ধ করুন' : 'Close'}
             </button>
           </div>
           <p className="mt-1.5 text-xs text-[#46575D]">{selectedItem.subtitle}</p>
+          {selectedItem.kind === 'desk_tablet' && (
+            <button type="button" className="mt-3 min-h-11 w-full rounded-xl bg-[#006456] text-white" onClick={onResume}>
+              {lang === 'bn' ? 'খসড়ায় ফিরুন' : 'Resume draft'}
+            </button>
+          )}
+          {selectedItem.startsAt && (
+            <button type="button" className="mt-3 min-h-11 w-full rounded-xl bg-[#006456] text-white"
+              onClick={() => onSelectTime(selectedItem.startsAt!)}>
+              {lang === 'bn' ? 'সময় বাছুন' : 'Select time'}
+            </button>
+          )}
           {selectedItem.thread && (
             <button
               type="button"
               onClick={() => onSelectThreadToDesk(selectedItem.thread!)}
               className="mt-3 w-full rounded-lg bg-[#006456] px-3 py-2 text-xs font-semibold text-white hover:bg-[#004f44]"
             >
-              Open Thread on Desk
+              {lang === 'bn' ? 'কথোপকথন খুলুন' : 'Open conversation'}
             </button>
           )}
         </div>
@@ -680,19 +756,25 @@ export function ThreeStudioView({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1.5">
             <Compass className="h-4 w-4 text-[#006456]" aria-hidden="true" />
-            <span className="text-xs font-semibold text-[#142328]">Camera:</span>
+            <span className="text-xs font-semibold text-[#142328]">{lang === 'bn' ? 'ক্যামেরা' : 'Camera'}</span>
             {(['overview', 'desk', 'wall', 'skyline'] as CameraPreset[]).map((key) => (
               <button
                 key={key}
                 type="button"
-                onClick={() => setPreset(key)}
+                aria-pressed={preset === key}
+                onClick={() => {
+                  setPreset(key);
+                  presetRef.current = key;
+                  targetTransitionRef.current = true;
+                  invalidate.current();
+                }}
                 className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize ${
                   preset === key
                     ? 'bg-[#006456] text-white'
                     : 'border border-[#142328]/14 bg-[#F5F1E8] text-[#142328] hover:bg-white'
                 }`}
               >
-                {key}
+                {lang === 'bn' ? {overview:'অফিস', desk:'ডেস্ক', wall:'সময়', skyline:'শহর'}[key] : key}
               </button>
             ))}
           </div>
@@ -700,11 +782,11 @@ export function ThreeStudioView({
           <button
             type="button"
             onClick={() => setDockCollapsed((c) => !c)}
-            aria-label="Toggle studio controls"
+            aria-label={lang === 'bn' ? 'কন্ট্রোল' : 'Toggle studio controls'} aria-expanded={!dockCollapsed}
             className="inline-flex items-center gap-1 rounded-md border border-[#142328]/14 bg-[#F5F1E8] px-2.5 py-1 text-xs font-medium text-[#142328]"
           >
             {dockCollapsed ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-            <span>Controls</span>
+            <span>{lang === 'bn' ? 'কন্ট্রোল' : 'Controls'}</span>
           </button>
         </div>
 
@@ -712,7 +794,7 @@ export function ThreeStudioView({
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-4 border-t border-[#142328]/10 pt-2.5 text-xs">
             <label className="flex flex-1 items-center gap-2 text-[#46575D]">
               <Sun className="h-3.5 w-3.5 text-[#8A460C]" aria-hidden="true" />
-              <span className="whitespace-nowrap font-medium text-[#142328]">Morning Sun</span>
+              <span className="whitespace-nowrap font-medium text-[#142328]">{lang === 'bn' ? 'সকালের আলো' : 'Morning Sun'}</span>
               <input
                 type="range"
                 min={0}
@@ -726,6 +808,7 @@ export function ThreeStudioView({
 
             <button
               type="button"
+              disabled={still}
               onClick={() => setAutoOrbit((v) => !v)}
               className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-medium ${
                 autoOrbit
@@ -734,7 +817,7 @@ export function ThreeStudioView({
               }`}
             >
               <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{autoOrbit ? 'Orbiting' : 'Auto-Orbit'}</span>
+              <span>{lang === 'bn' ? (autoOrbit && !still ? 'থামান' : 'ঘোরান') : autoOrbit && !still ? 'Orbiting' : 'Auto-Orbit'}</span>
             </button>
           </div>
         )}

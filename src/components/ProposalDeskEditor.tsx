@@ -8,6 +8,8 @@ interface ProposalDeskEditorProps {
   deskState: DeskDraftState;
   canWrite: boolean;
   restoreSignal: number;
+  saveStatus: 'ready' | 'saving' | 'saved' | 'error';
+  onRetry: () => void;
   onChangeDraft: (next: {
     content: string;
     selectionStart: number;
@@ -21,6 +23,8 @@ export function ProposalDeskEditor({
   deskState,
   canWrite,
   restoreSignal,
+  saveStatus,
+  onRetry,
   onChangeDraft,
 }: ProposalDeskEditorProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -39,8 +43,8 @@ export function ProposalDeskEditor({
     const timer = window.setTimeout(() => {
       try {
         el.scrollTop = deskState.scrollTop || 0;
-        if (deskState.selectionEnd > deskState.selectionStart) {
-          el.focus({ preventScroll: true });
+        if (deskState.selectionEnd > 0 || deskState.selectionStart > 0) {
+          if (restoreSignal > 1) el.focus({ preventScroll: true });
           el.setSelectionRange(deskState.selectionStart, deskState.selectionEnd);
           setRestoredNotice(true);
         }
@@ -76,16 +80,12 @@ export function ProposalDeskEditor({
         </div>
 
         <div className="flex items-center gap-2 text-xs text-[#46575D]">
-          {restoredNotice && selectedText && (
-            <span className="inline-flex items-center gap-1 text-[#006456] font-medium">
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              {t(lang, 'draftRestored')}: “{selectedText.slice(0, 28)}”
-            </span>
-          )}
-          <span aria-hidden="true">·</span>
-          <span className="font-mono-tabular">
-            {canWrite ? t(lang, 'draftSaved') : t(lang, 'viewerReadOnly')}
+          <span role="status" className="kis-save" data-state={saveStatus}>
+            {!canWrite ? t(lang,'viewerReadOnly') : saveStatus==='error' ? (lang==='bn' ? 'সংরক্ষণ হয়নি' : 'Unsaved') :
+             saveStatus==='saving' ? (lang==='bn' ? 'সংরক্ষণ হচ্ছে…' : 'Saving…') :
+             saveStatus==='saved' ? (lang==='bn' ? 'সংরক্ষিত' : 'Saved') : (lang==='bn' ? 'খসড়া' : 'Draft')}
           </span>
+          {saveStatus==='error' && canWrite && <button type="button" onClick={onRetry}>{lang==='bn'?'আবার চেষ্টা':'Retry'}</button>}
         </div>
       </div>
 
@@ -109,14 +109,14 @@ export function ProposalDeskEditor({
         onScroll={(e) => {
           emitSnapshot(e.currentTarget, localContent);
         }}
-        rows={14}
+        rows={9}
         className="bn-prose mt-4 w-full flex-1 resize-none rounded-lg border border-transparent bg-transparent p-2 text-base leading-relaxed text-[#142328] selection:bg-[#C9E9ED] selection:text-[#142328] focus:border-[#142328]/15 focus:bg-white/60 focus:outline-none"
       />
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#142328]/10 pt-2.5 text-xs text-[#46575D]">
         <span className="font-mono-tabular">
-          {lang === 'bn' ? 'নির্বাচিত অক্ষর' : 'Selection'}: {deskState.selectionStart}–{deskState.selectionEnd} ·{' '}
-          {lang === 'bn' ? 'স্ক্রল' : 'Scroll'}: {deskState.scrollTop}px
+          {restoredNotice && selectedText ? (lang==='bn'?'নির্বাচিত অংশ ফিরেছে':'Selection restored') :
+            localContent.trim().split(/\s+/).filter(Boolean).length + (lang==='bn'?' শব্দ':' words')}
         </span>
         <button
           type="button"
@@ -130,7 +130,7 @@ export function ProposalDeskEditor({
           }}
           className="text-xs font-medium text-[#006456] hover:underline whitespace-nowrap shrink-0"
         >
-          {lang === 'bn' ? 'কার্সর অবস্থানে যান' : 'Jump to saved cursor'}
+          {lang === 'bn' ? 'কার্সর অবস্থানে যান' : 'Resume editing'}
         </button>
       </div>
     </div>
